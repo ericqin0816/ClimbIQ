@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { STANDARD_SPEED_HOLDS } from "../lib/standardSpeedRoute";
+import { SPEED_ROUTE_BOLTS } from "../lib/speedRouteBoltGrid";
 import "./WallReadout.css";
 
 export interface WallStation {
@@ -27,7 +27,7 @@ export interface WallReadoutProps {
 
 const WALL_WIDTH = 60;
 const WALL_HEIGHT = 300;
-const hold10Height = STANDARD_SPEED_HOLDS[9].normalizedWall.y;
+const hold10Height = SPEED_ROUTE_BOLTS[9].wall.yMeters / 15;
 
 /** The 15 m lane drawn to scale, bottom to top, with each time at its height. */
 export default function WallReadout({ stations, phases, progress, canShow, onShow, children }: WallReadoutProps) {
@@ -43,10 +43,10 @@ export default function WallReadout({ stations, phases, progress, canShow, onSho
       <line className="wall-seam" x1={WALL_WIDTH / 2} x2={WALL_WIDTH / 2} y1="0" y2={WALL_HEIGHT} />
       <rect className="wall-lit" x="0" width={WALL_WIDTH} y="0" height={WALL_HEIGHT} style={{ transform: `scaleY(${reached})` }} />
       <rect className="wall-pad" x={WALL_WIDTH * .38} y="3" width={WALL_WIDTH * .24} height="7" />
-      {STANDARD_SPEED_HOLDS.map(hold => {
-        const y = (1 - hold.normalizedWall.y) * WALL_HEIGHT;
+      {SPEED_ROUTE_BOLTS.map(hold => {
+        const y = (1 - hold.wall.yMeters / 15) * WALL_HEIGHT;
         // Spread the route sideways a little; heights stay true.
-        const x = WALL_WIDTH / 2 + (hold.normalizedWall.x - .5) * WALL_WIDTH * 1.9;
+        const x = WALL_WIDTH / 2 + (hold.wall.xMeters / 3 - .5) * WALL_WIDTH * 1.9;
         const passed = WALL_HEIGHT - y <= lit && reached > 0;
         return <path key={hold.id} className={`wall-hold${passed ? " is-lit" : ""}${hold.id === 10 ? " is-ten" : ""}`}
           d="M-5-4-1.2-1.8 3.4-4.6 1.9-.6 4.8 3.6.6 1.9-3.8 4.8-1.8.8Z"

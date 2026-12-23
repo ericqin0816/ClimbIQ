@@ -28,6 +28,25 @@ The frames lost on `IMG_8903.MOV` are where people walk in front of the climber.
 
 Decoding frames in sequence with WebCodecs instead of seeking was considered and not built. Seeking totals 0.8–1.7 s per pass and mostly overlaps inference, while sequential decoding would have to decode every frame in the range. This is reasoned from the profile; no WebCodecs version was timed, and phones were not measured.
 
+## Hold markers on a hold-measured wall (December 2026)
+
+When the wall was measured from its holds (`calibration.holdFit`), all hold positions come from the published bolt grid. The digitized diagram is squeezed sideways and stretched upwards: it puts Hold 10 0.5 m and Hold 20 0.9 m too high, which misled registration, the Hold 10 height fallback and the Hold 20 check. Walls from lamps or hand-marked corners keep the diagram.
+
+Each hold is placed at its published position. A red shape within 0.14 m, half the shortest distance between two holds, makes it **seen**; the others are **placed by the wall scale** and named as such. With fewer than 8 holds seen, nothing is placed, because the camera has probably moved. A Hold 10 that was only placed has the target source `wall-scale`. It is never accepted without review.
+
+| Recording | Holds matched before | Holds seen now, of 20 shown |
+| --- | --- | --- |
+| `12.24.mov` | 18 | 17 |
+| `12.42.mov` | none reported, 10 drawn 1–5 m off | 12 |
+| `12.96.mov` | 19 | 17 |
+| `IMG_8903.MOV` | 18 | 16 |
+| `IMG_9075.MOV` | 18 | 17 |
+| `IMG_9076.MOV` | 18 | 16 |
+| `IMG_9077.MOV` | 10, of which 4 were 0.6–1 m off | 17 |
+| `IMG_9199.MOV` | 19 | 19 |
+
+Hold 10 itself was seen on all eight. Known limit: on `12.42.mov` the hand reaches Hold 10 at about 24.3–24.4 s, but the estimates are 25.2 and 25.8 s, so the close-up says it needs review.
+
 ## Motion-aimed tracking (December 2026)
 
 Sections below this one describe the earlier model-only search. Their frame counts and timings do not apply to the current default path, and neither does this section's table.

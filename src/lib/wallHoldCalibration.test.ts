@@ -37,6 +37,8 @@ describe("wall measured from its holds", () => {
     expect(result.confidence).toBe("High");
     expect(result.diagnostics?.selectedLane).toBe("right");
     expect(result.diagnostics?.holdFit?.matchedHolds).toBeGreaterThanOrEqual(16);
+    // Saved with the session, so a reopened climb knows how its wall was measured.
+    expect(JSON.parse(JSON.stringify(result.calibration)).holdFit).toEqual(result.diagnostics?.holdFit);
     result.calibration!.corners.forEach((corner, index) => {
       expect(Math.abs(corner.image.x - RIGHT_LANE[index].x)).toBeLessThan(0.012);
       expect(Math.abs(corner.image.y - RIGHT_LANE[index].y)).toBeLessThan(0.012);

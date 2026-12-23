@@ -348,6 +348,7 @@ th { color: var(--text-faint); font-size: .8125rem; font-weight: 500; }
 .pose-video-overlay .video-route-hold circle { fill: rgb(13 16 15 / .6); stroke: #fff; opacity: .75; }
 .pose-video-overlay .video-route-hold text { fill: #fff; stroke: #0d100f; stroke-width: 2px; paint-order: stroke; text-anchor: middle; dominant-baseline: central; font-weight: 700; }
 .pose-video-overlay .video-route-hold.hold-10 circle { fill: rgb(255 181 74 / .4); stroke: #ffb54a; stroke-width: 4; opacity: 1; }
+.pose-video-overlay .video-route-hold.is-placed circle { stroke-dasharray: 5 5; }
 
 /* Running it */
 .quick-analysis-box { display: grid; gap: 12px; }

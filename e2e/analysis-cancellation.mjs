@@ -71,7 +71,7 @@ async function completeThenCancelRerun(app, result, pattern) {
   await app.upload(primary);
   await app.trackLightly();
   await app.analyze();
-  await app.until(`(${evidenceExpression}).previewsLoaded`, "contact previews load");
+  await app.until(`(({ previews, previewsLoaded }) => previews >= 5 && previewsLoaded)(${evidenceExpression})`, "contact previews load");
   const evidence = await app.evaluate(evidenceExpression);
   const dataset = await app.dataset();
   if (!dataset.analysisBuild || !same(dataset.analysisBuild, dataset.exportBuild)) throw new Error("Completed automatic analysis did not capture its execution build.");

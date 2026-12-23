@@ -127,7 +127,7 @@ export function assessHold10SecondPass(
     sampleFps: 15, requestedFrames: dense.frames.length, selectedFrames, sampleBracket,
     shiftSeconds: eligible ? Math.round((candidateRawTime - plan.coarseRawTime) * 1000) / 1000 : undefined,
     reason: eligible ? contactCandidate
-      ? `A denser scan found sustained hand proximity to the identified Hold 10. ${candidate.reason} Confirm the visible contact before setting a split.`
+      ? `A denser scan found sustained hand proximity to ${target.source === "wall-scale" ? "where the wall scale places Hold 10, which was not seen directly" : "the identified Hold 10"}. ${candidate.reason} Confirm the visible contact before setting a split.`
       : "A denser scan located the hand's height passage. The actual Hold 10 is not confirmed by this evidence; inspect the close-ups before setting contact."
       : `${disagreementReason} The original review cursor is retained; no contact or split was accepted.`,
     requiresReview: true,

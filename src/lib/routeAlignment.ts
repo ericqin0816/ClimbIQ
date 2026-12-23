@@ -8,6 +8,7 @@ import {
 import { projectImagePointToWall, validateWallCalibration } from "./wallCalibration";
 import { SPEED_ROUTE_BOLTS } from "./speedRouteBoltGrid";
 import { assignRouteMatches } from "./routeAssignment";
+import { measuredFromHolds } from "./holdPositions";
 
 export interface RouteAlignmentOptions {
   /** Research comparison only; bolt positions are not contact/silhouette centers. */
@@ -56,8 +57,11 @@ export interface AlignedRouteHold {
   holdId: StandardSpeedHoldId;
   originalImage: NormalizedPoint;
   image: NormalizedPoint;
+  /** Set only when the hold itself was seen in the sampled frames. */
   observedImage?: NormalizedPoint;
   residualNormalized?: number;
+  /** Not seen: placed at its published position on a wall measured from its holds. */
+  projected?: true;
 }
 
 export interface RouteAlignmentDiagnostics {
@@ -95,6 +99,8 @@ export interface RouteAlignmentResult {
   hold10Image?: NormalizedPoint;
   /** Hold 10 projected back through the current wall calibration for contact timing. */
   hold10WallTarget?: WallPoint;
+  /** Hold 10 was placed by the wall scale, not seen in the video. */
+  hold10Projected?: true;
   diagnostics: RouteAlignmentDiagnostics;
 }
 
@@ -381,6 +387,9 @@ export function alignStandardSpeedRouteWithFallback(
   calibration: WallCalibration | undefined,
   options: RouteAlignmentOptions = {},
 ): RouteAlignmentPolicyResult {
+  if (calibration && measuredFromHolds(calibration) && !options.referenceGeometry) {
+    return { result: placeHoldsOnMeasuredWall(frames, calibration, options), usedExpandedSearch: false };
+  }
   const preferred = alignWithGeometryCorrection(frames, calibration, options);
   const strongPreferred = preferred.result.aligned && preferred.result.diagnostics.matchedHoldIds.length >= 16 &&
     !preferred.result.diagnostics.hold10Recovered && (preferred.result.diagnostics.medianResidualNormalized ?? Infinity) <= 0.008;
@@ -418,6 +427,76 @@ export function alignStandardSpeedRouteWithFallback(
       referenceGeometry: "ifsc-2022-bolt-grid",
       reason: `${grid.reason} Recovery used the published IFSC attachment grid with at least 16 direct silhouette matches. Hold centers come from the video, not the attachment bolts.`,
     },
+  };
+}
+
+/** Half the shortest distance between two holds (0.28 m), so a red shape can
+ * never stand in for a neighbouring hold. */
+const SEEN_HOLD_RADIUS_METERS = 0.14;
+/** The wall fit itself needs this many holds in the climber's lane. Fewer across
+ * the climb means the scale no longer matches the video, so nothing is placed. */
+const MINIMUM_SEEN_HOLDS = 8;
+
+/**
+ * Places the route on a wall that was measured from its own holds. The lane and
+ * its perspective are already known, so nothing is fitted again: each hold goes
+ * to its published position, and a red shape there confirms it was seen.
+ */
+export function placeHoldsOnMeasuredWall(
+  frames: readonly ImageData[],
+  calibration: WallCalibration,
+  options: RouteAlignmentOptions = {},
+): RouteAlignmentResult {
+  const validation = validateWallCalibration(calibration);
+  if (!validation.valid || !validation.matrix) return refusedResult(frames, "A valid wall calibration is required for visual route alignment.");
+  const frameError = validateFrames(frames);
+  if (frameError) return refusedResult(frames, frameError);
+  const segmentation = segmentPersistentRedPink(frames, resolveOptions(options));
+  const components = scoreCandidateSilhouettes(extractComponents(segmentation), calibration);
+  const candidates = components.filter(candidate => candidate.macroSilhouette).map((candidate, id) => ({ ...candidate, id }));
+  const pairs = candidates.flatMap(candidate => {
+    const wall = projectImagePointToWall(candidate.image, validation.matrix!);
+    return SPEED_ROUTE_BOLTS.map(bolt => ({ bolt, candidate, meters: Math.hypot(wall.xMeters - bolt.wall.xMeters, wall.yMeters - bolt.wall.yMeters) }));
+  }).filter(pair => pair.meters <= SEEN_HOLD_RADIUS_METERS).sort((left, right) => left.meters - right.meters);
+  const seen = new Map<StandardSpeedHoldId, RouteAlignmentCandidate>();
+  const used = new Set<number>();
+  for (const { bolt, candidate } of pairs) {
+    if (seen.has(bolt.id) || used.has(candidate.id)) continue;
+    seen.set(bolt.id, candidate);
+    used.add(candidate.id);
+  }
+  const holds = SPEED_ROUTE_BOLTS.map((bolt): AlignedRouteHold => {
+    const expected = projectWallPointToImage(bolt.wall, calibration), observed = seen.get(bolt.id)?.image;
+    return observed
+      ? { holdId: bolt.id, originalImage: expected, image: observed, observedImage: observed, residualNormalized: pointDistance(expected, observed) }
+      : { holdId: bolt.id, originalImage: expected, image: expected, projected: true };
+  });
+  const matches = holds.flatMap((hold): RouteAlignmentMatch[] => hold.observedImage ? [{
+    holdId: hold.holdId, candidateId: seen.get(hold.holdId)!.id, expectedImage: hold.originalImage, observedImage: hold.observedImage,
+    residualNormalized: hold.residualNormalized!, persistence: seen.get(hold.holdId)!.persistence, association: "consensus",
+  }] : []);
+  const diagnostics: RouteAlignmentDiagnostics = {
+    ...makeDiagnostics(frames, segmentation, components.length, candidates),
+    matchedHoldIds: matches.map(match => match.holdId),
+    medianResidualNormalized: matches.length ? median(matches.map(match => match.residualNormalized)) : undefined,
+    matches,
+  };
+  const hold10 = holds[9];
+  const count = matches.length;
+  if (count < MINIMUM_SEEN_HOLDS) {
+    const reason = `Only ${count} of 20 holds were where the wall scale expects them, so none are shown. The camera may have moved.`;
+    return { ...refusedResult(frames, reason), diagnostics: { ...diagnostics, refusalReason: reason } };
+  }
+  return {
+    aligned: true,
+    confidence: count >= 12 ? "High" : "Medium",
+    referenceGeometry: "ifsc-2022-bolt-grid",
+    reason: `Saw ${count} of 20 holds where the wall scale expects them.${count < 20 ? " The rest are placed by the wall scale." : ""}`,
+    holds,
+    hold10Image: hold10.image,
+    hold10WallTarget: projectImagePointToWall(hold10.image, validation.matrix),
+    hold10Projected: hold10.projected,
+    diagnostics,
   };
 }
 
@@ -1142,4 +1221,12 @@ function integerInRange(value: number | undefined, fallback: number, minimum: nu
 
 function clamp(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
+}
+
+/** Names the holds that are shown without having been seen, or nothing. */
+export function describeProjectedHolds(alignment: RouteAlignmentResult): string {
+  const ids = alignment.holds.filter(hold => hold.projected).map(hold => String(hold.holdId));
+  if (!ids.length) return "";
+  const list = ids.length > 1 ? `Holds ${ids.slice(0, -1).join(", ")} and ${ids.at(-1)} were` : `Hold ${ids[0]} was`;
+  return ` ${list} not seen; ${ids.length > 1 ? "their places come" : "its place comes"} from the wall scale.`;
 }

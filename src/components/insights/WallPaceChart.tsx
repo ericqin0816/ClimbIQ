@@ -1,7 +1,6 @@
 import { useId, useMemo, type PointerEvent } from "react";
 import type { BiomechanicsFrame, BiomechanicsResult } from "../../types";
 import { chartMetricChunks, formatMeters, holdLevel, type WallBand, type WallPace } from "../../lib/biomechanicsPresentation";
-import { STANDARD_SPEED_HOLDS } from "../../lib/standardSpeedRoute";
 import { useElementWidth } from "./useElementWidth";
 
 const WALL = 15;
@@ -27,7 +26,7 @@ export function WallPaceChart({ result, pace, rough, cursor, onHover, onSeek, di
   const barWidth = (speed: number) => Math.max(2, speed / peak * (plotRight - barX));
   const row = pace.bandMeters * scale, thick = Math.min(24, row - 10);
   const cursorHeight = cursor?.smoothedWallCom?.yMeters;
-  const activeHold = cursorHeight === undefined ? null : holdLevel(cursorHeight);
+  const activeHold = cursorHeight === undefined ? null : holdLevel(cursorHeight, pace.holds);
   const isSlow = (band: WallBand) => !rough && pace.slowStretches.some(stretch => band.fromMeters >= stretch.fromMeters && band.toMeters <= stretch.toMeters);
   const slowBand = pace.bands.filter(isSlow).sort((a, b) => a.paceMps! - b.paceMps!)[0];
   const gaps = useMemo(() => pace.bands.reduce<Array<{ from: number; to: number }>>((all, band) => {
@@ -83,7 +82,7 @@ export function WallPaceChart({ result, pace, rough, cursor, onHover, onSeek, di
           <line className="wp-section" x1={lane} x2={plotRight} y1={y(metres)} y2={y(metres)} />
           <text className="wp-tick" textAnchor="end" x={lane - 6} y={y(metres) + (metres === 15 ? 9 : metres ? 4 : 0)}>{metres} m</text>
         </g>)}
-        {STANDARD_SPEED_HOLDS.map(hold => <g key={hold.id} className={hold.id === activeHold ? "wp-hold active" : "wp-hold"}>
+        {pace.holds.map(hold => <g key={hold.id} className={hold.id === activeHold ? "wp-hold active" : "wp-hold"}>
           <circle cx={x(hold.wall.xMeters)} cy={y(hold.wall.yMeters)} r={hold.id === activeHold ? 5 : 3.5} />
           {(NUMBERED.has(hold.id) || hold.id === activeHold) && <text x={lane + laneWidth - 4} textAnchor="end" y={y(hold.wall.yMeters) + 4}>{hold.id}</text>}
         </g>)}

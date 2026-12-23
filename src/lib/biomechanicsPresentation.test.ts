@@ -1,6 +1,6 @@
 import {describe, expect, it} from "vitest";
 import type {BiomechanicsFrame, BiomechanicsResult} from "../types";
-import {describeRunLead, describeSpeedTrace, describeWallPace, holdLevel, WALL_PLOT, wallPlotX, wallPlotY} from "./biomechanicsPresentation";
+import {describeRunLead, describeSpeedTrace, describeWallPace, holdLevel, placeHolds, WALL_PLOT, wallPlotX, wallPlotY} from "./biomechanicsPresentation";
 
 const frame = (rawTime:number):BiomechanicsFrame => ({rawTime,climbTime:rawTime,valid:true,
   poseDetected:true,poseSelected:true,landmarks:[],massCoverage:1,meanVisibility:1,
@@ -104,7 +104,8 @@ describe("pace by wall height",()=>{
     expect(pace.typicalPaceMps).toBeUndefined();
   });
   it("matches a height to the nearest hold level",()=>{
-    expect(holdLevel(0)).toBe(1);
-    expect(holdLevel(15)).toBeGreaterThan(holdLevel(8));
+    const holds=placeHolds();
+    expect(holdLevel(0,holds)).toBe(1);
+    expect(holdLevel(15,holds)).toBeGreaterThan(holdLevel(8,holds));
   });
 });

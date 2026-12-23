@@ -68,6 +68,7 @@ import { analyzeRouteSplits } from "./lib/routeSplits";
 import { DEFAULT_ANALYSIS_SESSION_SETTINGS, resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
 import {
   alignStandardSpeedRouteWithFallback,
+  describeProjectedHolds,
   type RouteAlignmentResult,
 } from "./lib/routeAlignment";
 import { fuseStartEvidence, requireContinuousStartScene, type FusedStartDecision, type StartEvidence } from "./lib/startSignalFusion";
@@ -2597,7 +2598,7 @@ function App() {
       analysisBodyZone,
     );
     const routeSummary = locatedRoute.aligned
-      ? ` Matched ${locatedRoute.diagnostics.matchedHoldIds.length} of 20 holds.`
+      ? ` Matched ${locatedRoute.diagnostics.matchedHoldIds.length} of 20 holds.${describeProjectedHolds(locatedRoute)}`
       : " Hold markers are hidden because the holds could not be matched reliably.";
 
     const maxSafeFps = (poseEnd - acceptedStart) * biomechanics.settings.sampleFps > 450
@@ -3885,7 +3886,7 @@ function App() {
                 calibration={biomechanics.calibration}
                 hold10ImageOverride={hold10ImageOverride}
                 alignedRouteHolds={routeAlignment?.holds.length
-                  ? routeAlignment.holds.filter((hold) => Boolean(hold.observedImage))
+                  ? routeAlignment.holds.filter((hold) => Boolean(hold.observedImage) || hold.projected)
                   : undefined}
                 currentTime={currentTime}
                 videoWidth={metadata?.videoWidth ?? 0}
@@ -4189,7 +4190,7 @@ function App() {
           {routeAlignment && (
             <p className={routeAlignment.aligned ? "muted" : "guidance"}>
               {routeAlignment.aligned
-                ? `Matched ${routeAlignment.diagnostics.matchedHoldIds.length} of 20 holds in the video.`
+                ? `Matched ${routeAlignment.diagnostics.matchedHoldIds.length} of 20 holds in the video.${describeProjectedHolds(routeAlignment)}`
                 : routeAlignment.holds.length
                   ? `Matched ${routeAlignment.holds.length} of 20 holds. Unsure ones, including Hold 10, are hidden. ${routeAlignment.reason}`
                   : `Holds not shown: ${routeAlignment.reason}`}

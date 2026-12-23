@@ -1,7 +1,8 @@
-import type { BiomechanicsFrame, BiomechanicsResult, Confidence } from "../types";
+import type { BiomechanicsFrame, BiomechanicsResult, Confidence, WallCalibration, WallPoint } from "../types";
 import { buildMetricChunks, REPEATED_COM_FRAME_WARNING } from "./biomechanics";
 import { buildMonotonicRouteProgress } from "./routeSplits";
-import { STANDARD_SPEED_HOLDS } from "./standardSpeedRoute";
+import { holdOnWall } from "./holdPositions";
+import { STANDARD_SPEED_HOLDS, type StandardSpeedHoldId } from "./standardSpeedRoute";
 import { sourceSampleTime } from "./sourceSampleTiming";
 
 // Forty SVG units per metre on BOTH axes. Plot area is 120 × 600 for 3 × 15 m.
@@ -71,10 +72,15 @@ export interface WallPace {
   /** Height reached at each whole second of the climb, where it was tracked. */
   clock: Array<{ second: number; heightMeters: number }>;
   topMeters?: number;
+  /** Where the holds sit in the same metres as the heights above. */
+  holds: PlacedHold[];
 }
+export interface PlacedHold { id: StandardSpeedHoldId; wall: Readonly<WallPoint> }
+export const placeHolds = (calibration?: WallCalibration): PlacedHold[] =>
+  STANDARD_SPEED_HOLDS.map(({ id }) => ({ id, wall: holdOnWall(id, calibration) }));
 
 /** Time and pace by wall height. Reads tracked samples only; gaps stay gaps. */
-export function describeWallPace(result: BiomechanicsResult, wallHeightMeters = 15): WallPace {
+export function describeWallPace(result: BiomechanicsResult, calibration?: WallCalibration, wallHeightMeters = 15): WallPace {
   const { startRawTime: start, endRawTime: end } = result;
   const fps = result.settings?.sampleFps;
   const sampleSeconds = Number.isFinite(fps) && fps > 0 ? 1 / fps : 0.2;
@@ -153,7 +159,7 @@ export function describeWallPace(result: BiomechanicsResult, wallHeightMeters = 
   return { bandMeters, sampleSeconds, bands, typicalPaceMps, slowest, slowStretches: stretches, fastest, clock,
     // One slow sample is jitter. Two in a row is a pause worth watching.
     stalls: stalls.filter(stall => stall.seconds >= Math.max(0.35, 2 * sampleSeconds - 0.03)).sort((a, b) => b.seconds - a.seconds).slice(0, 3),
-    topMeters: samples.length ? samples[samples.length - 1].progressMeters : undefined };
+    topMeters: samples.length ? samples[samples.length - 1].progressMeters : undefined, holds: placeHolds(calibration) };
 }
 
 export interface RunLead { title: string; detail: string; rawTime?: number; tone: "slow" | "even" | "rough" | "none" }
@@ -173,24 +179,24 @@ export function describeRunLead(pace: WallPace, confidence: { split: Confidence;
   const metres = slowest.toMeters - slowest.fromMeters;
   return { tone: "slow", rawTime: slowest.rawTime,
     title: `You slowed ${pace.slowStretches.length > 1 ? "most" : "down"} from ${formatMeters(slowest.fromMeters)} to ${formatMeters(slowest.toMeters)} m.`,
-    detail: `${slowest.seconds.toFixed(1)} s for ${metres === 1 ? "that metre" : `those ${formatMeters(metres)} m`}${holdPhrase(slowest)}. At your typical pace it takes ${slowest.typicalSeconds.toFixed(1)} s.` };
+    detail: `${slowest.seconds.toFixed(1)} s for ${metres === 1 ? "that metre" : `those ${formatMeters(metres)} m`}${holdPhrase(slowest, pace.holds)}. At your typical pace it takes ${slowest.typicalSeconds.toFixed(1)} s.` };
 }
 
-export function holdsBetween(fromMeters: number, toMeters: number): number[] {
-  return STANDARD_SPEED_HOLDS.filter(hold => hold.wall.yMeters >= fromMeters && hold.wall.yMeters < toMeters).map(hold => hold.id);
+export function holdsBetween(fromMeters: number, toMeters: number, placed: readonly PlacedHold[]): number[] {
+  return placed.filter(hold => hold.wall.yMeters >= fromMeters && hold.wall.yMeters < toMeters).map(hold => hold.id);
 }
 /** Route position by height only. It never says which hold a hand was on. */
-export function holdLevel(heightMeters: number): number {
-  return STANDARD_SPEED_HOLDS.reduce((best, hold) =>
+export function holdLevel(heightMeters: number, placed: readonly PlacedHold[]): number {
+  return placed.reduce((best, hold) =>
     Math.abs(hold.wall.yMeters - heightMeters) < Math.abs(best.wall.yMeters - heightMeters) ? hold : best).id;
 }
 export const formatMeters = (value: number) => Number.isInteger(value) ? String(value) : value.toFixed(1);
 export const bandLabel = (meters: number) => meters === 1 ? "metre" : `${formatMeters(meters)} m`;
 
-function holdPhrase(band: WallStretch): string {
-  const holds = holdsBetween(band.fromMeters, band.toMeters);
+function holdPhrase(band: WallStretch, placed: readonly PlacedHold[]): string {
+  const holds = holdsBetween(band.fromMeters, band.toMeters, placed);
   return holds.length > 1 ? `, level with holds ${holds[0]} ${holds.length === 2 ? "and" : "to"} ${holds[holds.length - 1]}`
-    : `, level with hold ${holds[0] ?? holdLevel((band.fromMeters + band.toMeters) / 2)}`;
+    : `, level with hold ${holds[0] ?? holdLevel((band.fromMeters + band.toMeters) / 2, placed)}`;
 }
 const bandIndex = (height: number, size: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(height / size + 1e-9)));
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));

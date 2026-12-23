@@ -53,7 +53,7 @@ export function SpeedTimeChart({ result, pace, splits, rough, currentTime, curso
     onSeek(next?.rawTime ?? (direction > 0 ? end : start));
   }
   const height = cursor?.smoothedWallCom?.yMeters;
-  const value = `${(at - start).toFixed(1)} seconds. ${height === undefined ? "Not tracked here." : `${rough ? "About " : ""}${height.toFixed(1)} metres up, level with hold ${holdLevel(height)}${cursor?.speedMps === undefined ? "" : `, ${cursor.speedMps.toFixed(1)} metres per second`}.`}`;
+  const value = `${(at - start).toFixed(1)} seconds. ${height === undefined ? "Not tracked here." : `${rough ? "About " : ""}${height.toFixed(1)} metres up, level with hold ${holdLevel(height, pace.holds)}${cursor?.speedMps === undefined ? "" : `, ${cursor.speedMps.toFixed(1)} metres per second`}.`}`;
 
   return <figure className="velocity-chart-figure">
     <figcaption><strong>Against the clock</strong><span>Drag to scrub the video.</span></figcaption>

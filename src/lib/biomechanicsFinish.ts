@@ -7,7 +7,7 @@ import type {
   WallPoint,
 } from "../types";
 import { applyTrajectoryKinematics } from "./biomechanics";
-import { getStandardSpeedHold } from "./standardSpeedRoute";
+import { holdOnWall } from "./holdPositions";
 import { resolveOfficialFinishRawTime } from "./officialTime";
 import { projectImagePointToWall, validateWallCalibration } from "./wallCalibration";
 
@@ -127,7 +127,6 @@ interface Hand20Evidence {
   distanceMeters: number;
 }
 
-const HOLD_20 = getStandardSpeedHold(20).wall;
 const HAND_LANDMARK_INDICES = [15, 16, 17, 18, 19, 20, 21, 22] as const;
 
 /**
@@ -392,6 +391,7 @@ function findHold20HandEvidence(
     return undefined;
   }
   const minimumVisibility = Math.max(0.2, result.settings.minVisibility * 0.7);
+  const hold20 = holdOnWall(20, calibration);
   let closest: Hand20Evidence | undefined;
   for (const frame of result.frames) {
     if (!Number.isFinite(frame.rawTime) || frame.rawTime > hardLimitRawTime + 1e-9 ||
@@ -401,7 +401,7 @@ function findHold20HandEvidence(
     }
     for (const index of HAND_LANDMARK_INDICES) {
       const landmark = frame.landmarks.find((candidate) => candidate.index === index);
-      const distance = handDistanceToHold20(landmark, validation.matrix, minimumVisibility);
+      const distance = handDistanceToHold20(landmark, hold20, validation.matrix, minimumVisibility);
       if (distance !== undefined && (!closest || distance < closest.distanceMeters ||
           (Math.abs(distance - closest.distanceMeters) < 1e-9 && frame.rawTime < closest.rawTime))) {
         closest = { rawTime: frame.rawTime, distanceMeters: distance };
@@ -413,6 +413,7 @@ function findHold20HandEvidence(
 
 function handDistanceToHold20(
   landmark: PoseLandmarkPoint | undefined,
+  hold20: Readonly<WallPoint>,
   matrix: NonNullable<ReturnType<typeof validateWallCalibration>["matrix"]>,
   minimumVisibility: number,
 ): number | undefined {
@@ -422,7 +423,7 @@ function handDistanceToHold20(
   }
   try {
     const wall = projectImagePointToWall(landmark, matrix);
-    const distance = Math.hypot(wall.xMeters - HOLD_20.xMeters, wall.yMeters - HOLD_20.yMeters);
+    const distance = Math.hypot(wall.xMeters - hold20.xMeters, wall.yMeters - hold20.yMeters);
     return Number.isFinite(distance) ? distance : undefined;
   } catch {
     return undefined;

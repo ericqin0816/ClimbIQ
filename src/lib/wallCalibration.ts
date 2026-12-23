@@ -268,6 +268,7 @@ function calibrateFromHolds(
   calibration.source = "automatic-approximate";
   calibration.confidence = confidence;
   calibration.reason = `Measured from ${fit.matchedHolds} of 20 holds in this lane${fit.neighbourHolds ? ` and ${fit.neighbourHolds} in the lane beside it` : ""}, which agree to about ${Math.max(1, Math.round(fit.medianResidualMeters * 100))} cm.`;
+  calibration.holdFit = { matchedHolds: fit.matchedHolds, neighbourHolds: fit.neighbourHolds, medianResidualMeters: roundMetric(fit.medianResidualMeters) };
   if (!validateWallCalibration(calibration).valid) return undefined;
   const ys = calibration.corners.map(corner => corner.image.y);
   return {
@@ -280,7 +281,7 @@ function calibrateFromHolds(
       topMarkerSupport: 0,
       bottomEdgeContrast: 0,
       selectedLane: fit.selectedLane,
-      holdFit: { matchedHolds: fit.matchedHolds, neighbourHolds: fit.neighbourHolds, medianResidualMeters: roundMetric(fit.medianResidualMeters) },
+      holdFit: calibration.holdFit,
     },
   };
 }

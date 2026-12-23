@@ -122,7 +122,7 @@ async function runTiming(protocol, fileName) {
   if (rejectAnalysisAudioRate) await evaluate("window.__climbiqAudioContextRequests = []");
   if (poseFps !== undefined) {
     await evaluate(`(() => {
-      const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.textContent.includes('5 fps')));
+      const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.textContent.includes('5 per second')));
       if (!select) throw new Error('Pose sampling control was not found.');
       select.value = ${JSON.stringify(String(poseFps))};
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -240,6 +240,7 @@ async function captureDatasetExport(evaluate) {
 }
 
 async function verifySavedWorkflow({ evaluate, send }) {
+  await waitUntil(evaluate, `![...document.querySelectorAll('p')].some(p => p.textContent.includes('Preparing Hold 10 frames'))`, 10000, "Hold 10 close-up panel");
   const secondPass = await evaluate(`(() => {
     const panel = document.querySelector('.hold10-second-pass');
     const marker = [...document.querySelectorAll('tbody tr')].find(r => r.firstElementChild?.textContent.trim() === 'Hold 10');

@@ -5,7 +5,7 @@ import type {
   PoseLandmarkPoint,
   WallCalibration,
 } from "../types";
-import { getStandardSpeedHold } from "./standardSpeedRoute";
+import { holdOnWall } from "./holdPositions";
 import { projectImagePointToWall, SPEED_WALL_HEIGHT_METERS, validateWallCalibration } from "./wallCalibration";
 
 export interface Hold10HeightEstimate {
@@ -37,7 +37,7 @@ export function estimateHold10HeightPassage(
   if (!calibration || !validation.valid || !validation.matrix) {
     return unavailable("A valid wall calibration is required for a Hold 10 height estimate.");
   }
-  const targetHeight = getStandardSpeedHold(10).wall.yMeters;
+  const targetHeight = holdOnWall(10, calibration).yMeters;
   const frames = [...result.frames]
     // poseSelected was added after the first saved-session format. Undefined
     // remains compatible when usable landmarks are present; explicit false is

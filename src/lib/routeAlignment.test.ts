@@ -6,6 +6,7 @@ import { SPEED_ROUTE_BOLTS } from "./speedRouteBoltGrid";
 import {
   alignStandardSpeedRouteWithFallback,
   alignStandardSpeedRouteVisually,
+  describeProjectedHolds,
   type RouteAlignmentResult,
 } from "./routeAlignment";
 
@@ -57,6 +58,63 @@ describe("persistent visual route alignment", () => {
     expect(result.diagnostics.matchedHoldIds.length).toBeGreaterThanOrEqual(19);
     expect(pointDistance(result.hold10Image!, projectWallPointToImage(SPEED_ROUTE_BOLTS[9].wall, calibration))).toBeLessThan(0.004);
     expect(result.reason).toContain("Hold centers come from the video");
+  });
+
+  describe("on a wall measured from its holds", () => {
+    const measured = { ...calibration, source: "automatic-approximate" as const, holdFit: { matchedHolds: 17, neighbourHolds: 12, medianResidualMeters: 0.03 } };
+    const place = (id: number) => projectWallPointToImage(SPEED_ROUTE_BOLTS[id - 1].wall, calibration);
+
+    it("shows every hold and marks unseen ones as placed, not observed", () => {
+      const result = alignStandardSpeedRouteWithFallback(gridFrames(new Set([1, 18, 20])), measured).result;
+      expect(result.aligned).toBe(true);
+      expect(result.holds).toHaveLength(20);
+      expect(result.diagnostics.matchedHoldIds).not.toContain(18);
+      for (const id of [1, 18, 20]) {
+        expect(result.holds[id - 1]).toMatchObject({ holdId: id, projected: true });
+        expect(result.holds[id - 1].observedImage).toBeUndefined();
+        expect(pointDistance(result.holds[id - 1].image, place(id))).toBeLessThan(1e-9);
+      }
+      expect(result.holds[9].projected).toBeUndefined();
+      expect(result.hold10Projected).toBeUndefined();
+      expect(describeProjectedHolds(result)).toBe(" Holds 1, 18 and 20 were not seen; their places come from the wall scale.");
+    });
+
+    it("places a hidden Hold 10 and says that it was not seen", () => {
+      const result = alignStandardSpeedRouteWithFallback(gridFrames(new Set([10])), measured).result;
+      expect(result.hold10Projected).toBe(true);
+      expect(result.hold10WallTarget!.xMeters).toBeCloseTo(1, 5);
+      expect(result.hold10WallTarget!.yMeters).toBeCloseTo(7.8125, 5);
+      expect(describeProjectedHolds(result)).toBe(" Hold 10 was not seen; its place comes from the wall scale.");
+    });
+
+    it("does not take a red shape elsewhere on the wall for a hidden hold", () => {
+      const frames = gridFrames(new Set([10]));
+      const beside = projectWallPointToImage({ xMeters: 1.25, yMeters: 7.8125 }, calibration);
+      for (const image of frames) drawDisc(image, beside, 4, pink);
+      expect(alignStandardSpeedRouteWithFallback(frames, measured).result.holds[9].projected).toBe(true);
+    });
+
+    it("places nothing when the video no longer agrees with the wall scale", () => {
+      const moved = Array.from({ length: 3 }, () => {
+        const image = makeFrame(360, 720);
+        for (const { wall } of SPEED_ROUTE_BOLTS) {
+          drawDisc(image, projectWallPointToImage({ xMeters: wall.xMeters + 0.4, yMeters: Math.max(0, wall.yMeters - 0.9) }, calibration), 4, pink);
+        }
+        return image;
+      });
+      const result = alignStandardSpeedRouteWithFallback(moved, measured).result;
+      expect(result.aligned).toBe(false);
+      expect(result.holds).toEqual([]);
+      expect(result.hold10Image).toBeUndefined();
+      expect(result.reason).toContain("camera may have moved");
+    });
+
+    it("never places holds on an estimated or hand-marked wall", () => {
+      for (const other of [calibration, { ...calibration, source: "automatic-approximate" as const }, { ...measured, source: "manual" as const }]) {
+        const result = alignStandardSpeedRouteWithFallback(gridFrames(new Set([18])), other, { startBodyZone: gridAnchor }).result;
+        expect(result.holds.some(hold => hold.projected)).toBe(false);
+      }
+    });
   });
 
   it("does not run the wider published-grid recovery without athlete identity", () => {

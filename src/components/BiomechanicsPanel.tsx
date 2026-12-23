@@ -352,7 +352,7 @@ export function BiomechanicsPanel({
       {showingResult && (
         <BiomechanicsResultView
           result={visibleResult!}
-          calibrationConfidence={session.calibration?.confidence ?? "High"}
+          calibration={session.calibration}
           currentTime={currentTime}
           onJump={time => { if (!controlsBlocked && !abortControllerRef.current) onJump(time); }}
           controlsBlocked={controlsBlocked}
@@ -696,6 +696,8 @@ export function PoseVideoOverlay({
     return null;
   }
   const frame = nearestFrame(result.frames, currentTime, 0.6 / result.settings.sampleFps);
+  // Holds nobody saw in the video are drawn with a dashed ring.
+  const placedIds = new Set((alignedRouteHolds ?? []).filter(entry => entry.projected && !entry.observedImage).map(entry => entry.holdId));
   let routeHolds: ReturnType<typeof projectStandardSpeedRouteToImage> = [];
   try {
     const visualById = new Map((alignedRouteHolds ?? []).map((entry) => [entry.holdId, entry.image]));
@@ -730,7 +732,7 @@ export function PoseVideoOverlay({
     >
       {routeHolds.map(({ hold, image }) => (
         image.x >= -0.05 && image.x <= 1.05 && image.y >= -0.05 && image.y <= 1.05 ? (
-          <g key={hold.id} className={hold.id === 10 ? "video-route-hold hold-10" : "video-route-hold"}>
+          <g key={hold.id} className={`video-route-hold${hold.id === 10 ? " hold-10" : ""}${placedIds.has(hold.id) ? " is-placed" : ""}`}>
             <circle
               cx={image.x * videoWidth}
               cy={image.y * videoHeight}
@@ -839,23 +841,24 @@ function ReadinessItem({ ready, label, detail }: { ready: boolean; label: string
 
 function BiomechanicsResultView({
   result,
-  calibrationConfidence,
+  calibration,
   currentTime,
   onJump,
   controlsBlocked,
   headingRef,
 }: {
   result: BiomechanicsResult;
-  calibrationConfidence: Confidence;
+  calibration?: WallCalibration;
   currentTime: number;
   onJump: (time: number) => void;
   controlsBlocked: boolean;
   headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { metrics } = result;
+  const calibrationConfidence = calibration?.confidence ?? "High";
   const usable = useMemo(() => chartMetricChunks(result.frames).flat(), [result]);
   const routeSplits = useMemo(() => analyzeRouteSplits(result, 15, calibrationConfidence), [result, calibrationConfidence]);
-  const pace = useMemo(() => describeWallPace(result), [result]);
+  const pace = useMemo(() => describeWallPace(result, calibration), [result, calibration]);
   const lead = useMemo(() => describeRunLead(pace, { split: routeSplits.confidence, calibration: calibrationConfidence }), [pace, routeSplits, calibrationConfidence]);
   const [hovered, setHovered] = useState<BiomechanicsFrame | null>(null);
   const cursor = hovered ?? nearestFrame(usable, currentTime, 0.6 / result.settings.sampleFps);
@@ -904,7 +907,7 @@ function BiomechanicsResultView({
           {!rough && pace.stalls.length > 0 && <section className="run-pauses" aria-labelledby="run-pauses-heading">
             <h4 id="run-pauses-heading">Where you stopped gaining height</h4>
             <ul>{[...pace.stalls].sort((a, b) => a.startRawTime - b.startRawTime).map(stall => <li key={stall.startRawTime}>
-              <span><strong>About {stall.seconds.toFixed(1)} s</strong> at {stall.heightMeters.toFixed(1)} m, level with hold {holdLevel(stall.heightMeters)}</span>
+              <span><strong>About {stall.seconds.toFixed(1)} s</strong> at {stall.heightMeters.toFixed(1)} m, level with hold {holdLevel(stall.heightMeters, pace.holds)}</span>
               <button disabled={controlsBlocked} aria-label={`Watch the pause at ${stall.heightMeters.toFixed(1)} metres`} onClick={() => onJump(stall.startRawTime)}>Watch</button>
             </li>)}</ul>
             <p className="i-note">Check these on the video. Tracking jitter can look like a pause.</p>
@@ -915,7 +918,7 @@ function BiomechanicsResultView({
             <div><dt>Time</dt><dd>{(cursor ? Math.max(0, cursor.climbTime) : clamp(currentTime - result.startRawTime, 0, result.endRawTime - result.startRawTime)).toFixed(1)} s</dd></div>
             <div><dt>Height</dt><dd>{height === undefined ? "–" : `${rough ? "≈" : ""}${height.toFixed(1)} m`}</dd></div>
             <div><dt>Speed</dt><dd>{cursor?.speedMps === undefined ? "–" : speed(cursor.speedMps)}</dd></div>
-            <div><dt>Level with</dt><dd>{height === undefined ? "–" : `Hold ${holdLevel(height)}`}</dd></div>
+            <div><dt>Level with</dt><dd>{height === undefined ? "–" : `Hold ${holdLevel(height, pace.holds)}`}</dd></div>
           </dl>
           <SpeedTimeChart result={result} pace={pace} splits={routeSplits} rough={rough} currentTime={currentTime} cursor={cursor}
             onHover={setHovered} onSeek={onJump} disabled={controlsBlocked} />
