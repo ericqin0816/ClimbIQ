@@ -1,194 +1,148 @@
-import { access } from "node:fs/promises";
+import { access, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { createProtocolClient } from "./cdp-client.mjs";
-import { startTestBrowser } from "./test-browser.mjs";
+import { appUrl, argument, cueSearchUrl, delay, privateVideo, recoveryVideo, runPhases } from "./suite.mjs";
 
 // Real browser interruption tests. No video pixels or user library are exported.
-const directory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
-const primary = path.join(directory, "IMG_9199.MOV");
-const replacement = path.join(directory, "IMG_9076.MOV");
-const recoveryVideo = path.resolve(process.env.CLIMBIQ_RECOVERY_VIDEO ?? ".private-media/robustness/IMG_9076--control-720.mp4");
-await Promise.all([access(primary), access(replacement)]);
-const url = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
-const stageOnly = process.argv.find(value => value.startsWith("--stage-only="))?.slice("--stage-only=".length);
-if (stageOnly !== undefined && !["start", "detail", "motion", "target", "finish", "pose"].includes(stageOnly)) throw new Error("--stage-only must name start, detail, motion, target, finish, or pose.");
-let browser;
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-let socket;
-let sendCommand;
-const report = { appUrl: url, isGroundTruthLabel: false, stages: [] };
+// Each phase starts fresh in its own browser. Phases named cues-* force the
+// separate start and finish search; lane-* use the lane light, the usual path.
+const primary = privateVideo("12.96.mov");
+const replacement = privateVideo("IMG_9076.MOV");
+await Promise.all([primary, replacement, recoveryVideo].map(file => access(file)));
 
-try {
-  browser = await startTestBrowser({ label: "cancel", args: ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"] });
-  const { port } = browser;
-  const response = await fetch(`http://127.0.0.1:${port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" });
-  if (!response.ok) throw new Error("Could not open the test app.");
-  const target = await response.json();
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => { socket.addEventListener("open", resolve, { once: true }); socket.addEventListener("error", reject, { once: true }); });
-  const { send } = createProtocolClient(socket);
-  sendCommand = send;
-  const errors = [];
-  socket.addEventListener("message", event => {
-    let message; try { message = JSON.parse(event.data); } catch { return; }
-    if (message.method === "Runtime.exceptionThrown") errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
-  });
-  await send("Runtime.enable");
-  const evaluate = async expression => {
-    const result = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true });
-    if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
-    return result.result.value;
-  };
-  const until = async (expression, label, timeout = 20000) => {
-    const started = Date.now();
-    while (Date.now() - started < timeout) { const value = await evaluate(expression); if (value) return value; await delay(80); }
-    const status = await evaluate("document.querySelector('.quick-analysis-box .status-message')?.textContent");
-    throw new Error(`Timed out: ${label}. App status: ${status}`);
-  };
-  const upload = async (file, ready = true) => {
-    const oldSource = await evaluate("document.querySelector('video')?.src ?? ''");
-    const input = await send("Runtime.evaluate", { expression: "document.querySelector('input[accept=\"video/*\"]')" });
-    if (!input.result.objectId) throw new Error("Video upload control is missing.");
-    await send("DOM.setFileInputFiles", { files: [file], objectId: input.result.objectId });
-    if (ready) {
-      const readyExpression = `document.querySelector('video')?.src !== ${JSON.stringify(oldSource)} && document.querySelector('.upload-copy strong')?.textContent === ${JSON.stringify(path.basename(file))} && document.querySelector('.video-meta-line')?.textContent.includes('Ready')`;
-      await until(`Boolean(document.querySelector('[data-video-attachment-choice]')) || (${readyExpression})`, "video ready or association choice");
-      if (await evaluate("Boolean(document.querySelector('[data-video-attachment-choice]'))")) {
-        // Each cancellation phase intentionally starts fresh. A same-file choice
-        // must not silently retain the preceding phase's accepted measurements.
-        await evaluate("[...document.querySelectorAll('[data-video-attachment-choice] button')].find(button=>button.textContent==='Analyze as a new attempt').click()");
-      }
-      await until(readyExpression, "video ready");
-    }
-  };
-  const stateExpression = `(() => {
-    const v = document.querySelector('video');
-    const run = [...document.querySelectorAll('button')].find(b => /Run full analysis|Analyzing climb/.test(b.textContent));
-    return { fileName: document.querySelector('.upload-copy strong')?.textContent, source: v?.src,
-      currentTime: v?.currentTime, paused: v?.paused, seeking: v?.seeking,
-      busy: Boolean(run?.disabled), status: document.querySelector('.quick-analysis-box .status-message')?.textContent,
-      markers: [...document.querySelectorAll('tbody tr')].filter(r => ['Start Signal','Earliest Visible Motion','Finish Pad'].includes(r.firstElementChild?.textContent.trim()))
-        .map(r => [...r.querySelectorAll('td')].slice(0,5).map(c => c.textContent.trim())) };
-  })()`;
-  await until("Boolean(document.querySelector('input[accept=\"video/*\"]'))", "app load");
-  report.version = await evaluate("document.querySelector('main[data-app-version]')?.dataset.appVersion");
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+const stateExpression = `(() => {
+  const v = document.querySelector('video');
+  return { fileName: document.querySelector('.upload-copy strong')?.textContent, source: v?.src,
+    currentTime: v?.currentTime, paused: v?.paused, seeking: v?.seeking,
+    busy: Boolean(document.querySelector('#upload .analyze-button')?.disabled), status: document.querySelector('.quick-analysis-box .status-message')?.textContent,
+    time: document.querySelector('#results .summary-primary-metric strong')?.textContent,
+    markers: [...document.querySelectorAll('tbody tr')].filter(r => ['Start Signal','Earliest Visible Motion','Finish Pad'].includes(r.firstElementChild?.textContent.trim()))
+      .map(r => [...r.querySelectorAll('td')].slice(0,5).map(c => c.textContent.trim())) };
+})()`;
+const reaches = (app, pattern, label, timeout = 150000) => app.until(`new RegExp(${JSON.stringify(pattern)}, 'i').test(${app.statusText})`, label, timeout);
+const cancel = async app => {
+  await app.evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click()");
+  const started = Date.now();
+  await app.until(`!(${stateExpression}).busy`, "cancellation", 30000);
+  return Date.now() - started;
+};
 
-  const stages = stageOnly ? [stageOnly] : process.argv.includes("--rerun-only") ? [] : process.argv.includes("--target-only")
-    ? ["target"] : ["start", "detail", "motion", "target", "finish", "pose"];
-  for (const stage of stages) {
-    console.error(`Testing ${stage} cancellation`);
-    await upload(stage === "target" ? recoveryVideo : stage === "detail" ? replacement : primary);
-    await evaluate(`(async () => { const v = document.querySelector('video'); v.pause(); v.currentTime = 2.5;
+/** Cancel one stage of a first analysis: nothing may change, leak or publish late. */
+function stage(name, { url, file = primary, other = replacement, pattern, timed = false }) {
+  return { name, async run(open, result) {
+    const app = await open({ url });
+    await app.upload(file);
+    await app.evaluate(`(async () => { const v = document.querySelector('video'); v.pause(); v.currentTime = 2.5;
       if (v.seeking) await new Promise(r => v.addEventListener('seeked', r, { once: true })); })()`);
-    const before = await evaluate(stateExpression);
-    await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Run full analysis')).click()");
-    await until("[...document.querySelectorAll('button')].some(b => b.textContent.includes('Analyzing climb') && b.disabled)", "analysis starts");
-    const stagePattern = stage === "start" ? "Finding the start|Reading|Scanning lane"
-      : stage === "detail" ? "Inspecting faint lane lights at higher detail"
-      : stage === "motion" ? "Comparing lane lights, final beep, and body motion"
-      : stage === "target" ? "Locating finish targets|Inspecting automatic target"
-      : stage === "finish" ? "finish|return-color" : "Following the climber:";
-    await until(`new RegExp(${JSON.stringify(stagePattern)}, 'i').test(document.querySelector('.quick-analysis-box .status-message')?.textContent ?? '')`, `${stage} phase`, 150000);
+    const before = await app.evaluate(stateExpression);
+    await app.startAnalysis();
+    await reaches(app, pattern, `${name} phase`);
 
     // Even a programmatic file change must respect the busy-state guard.
-    await upload(stage === "detail" ? primary : replacement, false);
-    const blocked = await evaluate(stateExpression);
-    if (blocked.fileName !== before.fileName || blocked.source !== before.source) throw new Error(`${stage}: replacement was allowed during analysis.`);
-    const atCancel = await evaluate(`(() => { const state = ${stateExpression};
-      [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel')?.click(); return state; })()`);
-    const started = Date.now();
-    await until(`!(${stateExpression}).busy`, `${stage} cancellation`, 30000);
-    const after = await evaluate(stateExpression);
-    if (!/cancelled/i.test(after.status)) throw new Error(`${stage}: cancellation was not acknowledged: ${after.status}`);
-    if (!after.paused || after.seeking || Math.abs(after.currentTime - before.currentTime) > 0.002) throw new Error(`${stage}: paused video cursor was not restored.`);
-    if (JSON.stringify(after.markers) !== JSON.stringify(atCancel.markers)) throw new Error(`${stage}: accepted markers changed after cancellation.`);
-    await delay(350);
-    const settled = await evaluate(stateExpression);
-    if (settled.busy || JSON.stringify(settled.markers) !== JSON.stringify(after.markers)) throw new Error(`${stage}: stale task published after cancellation.`);
-    report.stages.push({ stage, cancelledAfterMs: Date.now() - started, restoredCursor: after.currentTime,
-      replacementBlocked: true, markersRetained: true, status: after.status });
-  }
-
-  if (!stageOnly) {
-  // Establish a complete unsaved result, including COM and contact previews.
-  if (!stages.length || stages.at(-1) === "target") await upload(primary);
-  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Run full analysis')).click()");
-  await until(`[...document.querySelectorAll('button')].some(b => b.textContent.includes('Analyzing climb') && b.disabled)`, "complete rerun starts");
-  await until(`!(${stateExpression}).busy`, "complete rerun", 150000);
-  const evidenceExpression = `({ com: document.getElementById('biomechanics-results-heading')?.closest('section')?.textContent ?? '',
-    hold10: document.querySelector('.hold10-second-pass')?.textContent ?? '', previews: document.querySelectorAll('.hold10-evidence-frames img').length,
-    previewsLoaded: [...document.querySelectorAll('.hold10-evidence-frames img')].every(img => img.complete && img.naturalWidth > 0) })`;
-  const priorEvidence = await evaluate(evidenceExpression);
-  const captureSessionDataset = () => evaluate(`(() => {
-    const original = navigator.clipboard.writeText; let captured;
-    Object.defineProperty(navigator.clipboard, 'writeText', { configurable:true, value:async text => { captured = text; } });
-    try {
-      const button = [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Copy JSON');
-      if (!button) throw new Error('Copy JSON control is missing.');
-      for (let parent = button.parentElement; parent; parent = parent.parentElement) if (parent.tagName === 'DETAILS') parent.open = true;
-      button.click(); return JSON.parse(captured);
-    } finally { Object.defineProperty(navigator.clipboard, 'writeText', { configurable:true, value:original }); }
-  })()`);
-  const captureLaneLedger = async () => (await captureSessionDataset()).startLaneEvidenceAudit;
-  const priorDataset = await captureSessionDataset();
-  const priorLaneLedger = priorDataset.startLaneEvidenceAudit;
-  if (!priorDataset.analysisBuild || JSON.stringify(priorDataset.analysisBuild) !== JSON.stringify(priorDataset.exportBuild)) {
-    throw new Error('Completed automatic analysis did not capture its execution build.');
-  }
-  if (!priorLaneLedger?.entries?.length || !priorLaneLedger.activeLightLaneId) throw new Error('No prior lane evidence was established.');
-  // The source-frame strip now includes approach/follow-through context, with
-  // 5–9 distinct frames; the old three-thumbnail assertion predates that UI.
-  if (!priorEvidence.com || priorEvidence.previews < 5 || priorEvidence.previews > 9 || !priorEvidence.previewsLoaded) {
-    report.priorEvidenceDiagnostic = { state: await evaluate(stateExpression), evidence: priorEvidence, laneLedger: priorLaneLedger };
-    throw new Error("Rerun cancellation test did not establish complete prior evidence.");
-  }
-  // A rerun must not discard earlier timing before its replacement Start commits.
-  const priorAnalysis = await evaluate(stateExpression);
-  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.includes('Run full analysis')).click()");
-  await until("/Verifying that the selected athlete launches/.test(document.querySelector('.quick-analysis-box .status-message')?.textContent ?? '')", "rerun preflight", 150000);
-  await evaluate("[...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Cancel').click()");
-  await until(`!(${stateExpression}).busy`, "rerun cancellation", 30000);
-  const cancelledRerun = await evaluate(stateExpression);
-  if (JSON.stringify(cancelledRerun.markers) !== JSON.stringify(priorAnalysis.markers)) {
-    report.rerunDiagnostic = { before: priorAnalysis.markers, after: cancelledRerun.markers, status: cancelledRerun.status };
-    throw new Error("Cancelling preflight discarded prior timing before a replacement Start was committed.");
-  }
-  report.cancelledRerunPreservedPriorTiming = true;
-  const restoredEvidence = await evaluate(evidenceExpression);
-  if (JSON.stringify(restoredEvidence) !== JSON.stringify(priorEvidence)) throw new Error("Cancelled preflight lost the prior COM or Hold 10 evidence.");
-  report.cancelledRerunPreservedPriorEvidence = true;
-  if (JSON.stringify(await captureLaneLedger()) !== JSON.stringify(priorLaneLedger)) throw new Error('Cancelled preflight lost prior lane identities or evidence.');
-  report.cancelledRerunPreservedLaneEvidence = true;
-  if (JSON.stringify((await captureSessionDataset()).analysisBuild) !== JSON.stringify(priorDataset.analysisBuild)) {
-    throw new Error('Cancelled preflight reassigned the prior analysis build.');
-  }
-  report.cancelledRerunPreservedAnalysisBuild = true;
-
-  // Rapid replacements deliberately race the first file's metadata callback.
-  await upload(primary, false);
-  await upload(replacement, false);
-  await until("document.querySelector('.upload-copy strong')?.textContent === 'IMG_9076.MOV' && document.querySelector('.video-meta-line')?.textContent.includes('Ready')", "rapid replacement metadata");
-  const replaced = await evaluate(stateExpression);
-  if (Math.abs(replaced.currentTime) > 0.001 || replaced.markers.some(row => row[1] !== "Not set")) throw new Error("Rapid replacement retained an old cursor or accepted marker.");
-  await evaluate(`(() => { const input = document.querySelector('input[accept="video/*"]'); const transfer = new DataTransfer();
-    transfer.items.add(new File(['not a video'], 'invalid.txt', {type:'text/plain'})); input.files = transfer.files; input.dispatchEvent(new Event('change',{bubbles:true})); })()`);
-  const invalid = await evaluate(stateExpression);
-  if (invalid.source !== replaced.source || invalid.fileName !== replaced.fileName || !(await evaluate("Boolean(document.querySelector('.upload-error')?.textContent)"))) throw new Error("Invalid replacement destroyed the valid recording or did not report an error.");
-  report.rapidReplacementPassed = true;
-  const replacedLedger = await captureLaneLedger();
-  if (replacedLedger?.entries?.length || replacedLedger?.activeLightLaneId) throw new Error('Lane evidence leaked into a replacement video.');
-  report.replacementClearedLaneEvidence = true;
-  if ((await captureSessionDataset()).analysisBuild !== null) throw new Error('Replacement recording inherited an earlier detector build.');
-  report.replacementClearedAnalysisBuild = true;
-  report.invalidReplacementPreservedVideo = true;
-  }
-  if (errors.length) throw new Error(`Browser exceptions: ${errors.join(' | ')}`);
-  report.passed = true;
-} catch (error) {
-  report.passed = false;
-  report.error = String(error);
-  process.exitCode = 1;
-} finally {
-  try { await browser?.close(sendCommand); } finally { socket?.close(); }
-  console.log(JSON.stringify(report, null, 2));
+    await app.chooseVideo(other);
+    const blocked = await app.evaluate(stateExpression);
+    if (blocked.fileName !== before.fileName || blocked.source !== before.source) throw new Error("Replacement was allowed during analysis.");
+    if (!blocked.busy) throw new Error("The stage ended before it could be cancelled.");
+    const atCancel = await app.evaluate(stateExpression);
+    result.cancelledAfterMs = await cancel(app);
+    const after = await app.evaluate(stateExpression);
+    if (!/cancelled/i.test(after.status)) throw new Error(`Cancellation was not acknowledged: ${after.status}`);
+    if (!after.paused || after.seeking || Math.abs(after.currentTime - before.currentTime) > 0.002) throw new Error("The paused video cursor was not restored.");
+    if (!same(after.markers, atCancel.markers)) throw new Error("Accepted markers changed after cancellation.");
+    if (timed) {
+      // The time was already shown while tracking ran, so cancelling keeps it.
+      if (!/^\d+\.\d{3}s$/.test(atCancel.time) || after.time !== atCancel.time) throw new Error(`Cancelling tracking lost the time: ${atCancel.time} then ${after.time}.`);
+      if (after.markers.some(row => /Start Signal|Finish Pad/.test(row[0]) && row[1] === "Not set")) throw new Error("Cancelling tracking cleared Start or Finish.");
+      if ((await app.dataset()).biomechanics?.result) throw new Error("Cancelled tracking published a partial body result.");
+    } else if (after.markers.some(row => row[0] === "Finish Pad" && row[1] !== "Not set") && atCancel.time === "—") throw new Error("A time appeared after cancelling.");
+    await delay(1200);
+    const settled = await app.evaluate(stateExpression);
+    if (settled.busy || !same(settled.markers, after.markers) || settled.status !== after.status) throw new Error("A stale task published after cancellation.");
+    Object.assign(result, { restoredCursor: after.currentTime, replacementBlocked: true, markersRetained: true, status: after.status, time: after.time });
+  } };
 }
+
+const evidenceExpression = `({ com: document.getElementById('biomechanics-results-heading')?.closest('section')?.textContent ?? '',
+  hold10: document.querySelector('.hold10-second-pass')?.textContent ?? '', previews: document.querySelectorAll('.hold10-evidence-frames img').length,
+  previewsLoaded: [...document.querySelectorAll('.hold10-evidence-frames img')].every(img => img.complete && img.naturalWidth > 0) })`;
+
+/** Cancel a rerun before its replacement Start commits: the whole earlier analysis must come back. */
+async function completeThenCancelRerun(app, result, pattern) {
+  await app.upload(primary);
+  await app.trackLightly();
+  await app.analyze();
+  await app.until(`(${evidenceExpression}).previewsLoaded`, "contact previews load");
+  const evidence = await app.evaluate(evidenceExpression);
+  const dataset = await app.dataset();
+  if (!dataset.analysisBuild || !same(dataset.analysisBuild, dataset.exportBuild)) throw new Error("Completed automatic analysis did not capture its execution build.");
+  // The source-frame strip includes approach and follow-through context, with 5–9 distinct frames.
+  if (!evidence.com || evidence.previews < 5 || evidence.previews > 9 || !evidence.previewsLoaded) {
+    result.priorEvidence = evidence;
+    throw new Error("The first run did not establish complete evidence.");
+  }
+  const prior = await app.evaluate(stateExpression);
+  await app.startAnalysis();
+  await reaches(app, pattern, "rerun preflight");
+  await cancel(app);
+  const check = async when => {
+    const now = await app.evaluate(stateExpression);
+    if (!same(now.markers, prior.markers) || now.time !== prior.time) {
+      result.markers = { prior: prior.markers, now: now.markers, status: now.status };
+      throw new Error(`${when}: cancelling before a replacement Start discarded the earlier timing.`);
+    }
+    if (!same(await app.evaluate(evidenceExpression), evidence)) throw new Error(`${when}: cancelled preflight lost the earlier COM or Hold 10 evidence.`);
+    const restored = await app.dataset();
+    if (!same(restored.startLaneEvidenceAudit, dataset.startLaneEvidenceAudit)) throw new Error(`${when}: cancelled preflight lost earlier lane identities or evidence.`);
+    if (!same(restored.analysisBuild, dataset.analysisBuild)) throw new Error(`${when}: cancelled preflight reassigned the earlier analysis build.`);
+    if (!same(restored.zones, dataset.zones) || !same(restored.calibration, dataset.calibration)) throw new Error(`${when}: cancelled preflight changed zones or calibration.`);
+  };
+  await check("At once");
+  await delay(1200);
+  await check("After settling");
+  Object.assign(result, { cancelledRerunPreservedPriorTiming: true, cancelledRerunPreservedPriorEvidence: true,
+    cancelledRerunPreservedLaneEvidence: true, cancelledRerunPreservedAnalysisBuild: true });
+  return dataset;
+}
+
+/** Swap recordings while the first is still opening, then try an invalid file. */
+async function replaceRapidly(app, result) {
+  await app.chooseVideo(primary);
+  await app.upload(replacement);
+  const replaced = await app.evaluate(stateExpression);
+  if (Math.abs(replaced.currentTime) > 0.001 || replaced.markers.some(row => row[1] !== "Not set")) throw new Error("Rapid replacement kept an old cursor or accepted marker.");
+  await app.evaluate(`(() => { const input = document.querySelector('.upload-dropzone input[type=file]'); const transfer = new DataTransfer();
+    transfer.items.add(new File(['not a video'], 'invalid.txt', {type:'text/plain'})); input.files = transfer.files; input.dispatchEvent(new Event('change',{bubbles:true})); })()`);
+  const invalid = await app.evaluate(stateExpression);
+  if (invalid.source !== replaced.source || invalid.fileName !== replaced.fileName || !(await app.evaluate("Boolean(document.querySelector('.upload-error')?.textContent)"))) throw new Error("Invalid replacement destroyed the valid recording or did not report an error.");
+  const dataset = await app.dataset();
+  if (dataset.startLaneEvidenceAudit?.entries?.length || dataset.startLaneEvidenceAudit?.activeLightLaneId) throw new Error("Lane evidence leaked into a replacement video.");
+  if (dataset.analysisBuild !== null) throw new Error("Replacement recording inherited an earlier detector build.");
+  Object.assign(result, { rapidReplacementPassed: true, replacementClearedLaneEvidence: true, replacementClearedAnalysisBuild: true, invalidReplacementPreservedVideo: true });
+}
+
+const cues = options => ({ url: cueSearchUrl, ...options });
+const { passed, results } = await runPhases("cancel", [
+  // Longest first, so the short ones fill in around them.
+  { name: "cues-rerun", async run(open, result) {
+    const app = await open({ url: cueSearchUrl });
+    const { startLaneEvidenceAudit: ledger } = await completeThenCancelRerun(app, result, "Verifying that the selected athlete launches");
+    if (!ledger?.entries?.length || !ledger.activeLightLaneId) throw new Error("No earlier lane evidence was established.");
+    await replaceRapidly(app, result);
+  } },
+  { name: "lane-rerun", async run(open, result) {
+    const app = await open();
+    await completeThenCancelRerun(app, result, "Reading every frame for the lane lights");
+    await replaceRapidly(app, result);
+  } },
+  stage("cues-pose", cues({ pattern: "Following the climber:" })),
+  stage("cues-target", cues({ file: recoveryVideo, pattern: "Locating finish targets|Inspecting automatic target" })),
+  stage("cues-finish", cues({ pattern: "finish|return-color" })),
+  stage("cues-motion", cues({ pattern: "Comparing lane lights, final beep, and body motion" })),
+  stage("cues-detail", cues({ file: replacement, other: primary, pattern: "Inspecting faint lane lights at higher detail" })),
+  stage("lane-tracking", { pattern: "Following the climber:", timed: true }),
+  stage("lane-frames", { pattern: "Reading every frame for the lane lights" }),
+  stage("cues-start", cues({ pattern: "Finding the start|Reading|Scanning lane" })),
+]);
+const reportPath = path.resolve(argument("report", "test-results/analysis-cancellation.json"));
+await mkdir(path.dirname(reportPath), { recursive: true });
+await writeFile(reportPath, JSON.stringify({ appUrl, isGroundTruthLabel: false, passed, phases: results }, null, 2) + "\n");
