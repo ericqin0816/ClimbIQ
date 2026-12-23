@@ -1,0 +1,91 @@
+/* Shared base for the insight panels. Reads the app tokens, defines no others.
+   Fallbacks keep a panel readable if it renders before the shell stylesheet. */
+.insight {
+  --i-ground: var(--bg, #e4e7e4);
+  --i-surface: var(--surface, #f3f5f2);
+  --i-raised: var(--surface-raised, #fff);
+  --i-line: var(--line, #c9cfca);
+  --i-line-strong: var(--line-strong, #767e79);
+  --i-text: var(--text, #101413);
+  --i-dim: var(--text-dim, #3c4441);
+  --i-faint: var(--text-faint, #56605b);
+  --i-accent: var(--accent, #101413);
+  --i-accent-ink: var(--accent-ink, #fff);
+  --i-go: var(--go, #076b3c);
+  --i-run: var(--run, #1a46d2);
+  --i-warn: var(--warn, #824700);
+  --i-danger: var(--danger, #b0211b);
+  --i-radius: var(--radius, 4px);
+  --i-display: var(--font-display, "DIN Condensed", Bahnschrift, "Arial Narrow", sans-serif);
+  --i-mono: var(--font-mono, ui-monospace, Consolas, monospace);
+  --i-wash: color-mix(in srgb, var(--i-text) 5%, transparent);
+  min-width: 0;
+  color: var(--i-text);
+  font-family: var(--font-body, system-ui, sans-serif);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.insight *, .insight *::before, .insight *::after { box-sizing: border-box; }
+.insight :is(h3, h4, p, dl, dd, ol, ul, figure) { margin: 0; }
+.insight :is(h3, h4) { color: var(--i-text); font-weight: 700; line-height: 1.2; text-wrap: balance; }
+.insight h3 { font-size: 1.2rem; }
+.insight h4 { font-size: 1rem; }
+.insight p { max-width: 68ch; }
+.insight .i-lead { font-family: var(--i-display); font-size: clamp(1.9rem, 1.4rem + 2.2vw, 3rem); font-weight: 600; line-height: 1.04; letter-spacing: 0; overflow-wrap: anywhere; }
+.insight .i-note { color: var(--i-faint); font-size: .875rem; }
+
+.insight button:not(.i-bare) {
+  min-height: 44px; padding: .55rem 1rem; border: 1px solid var(--i-line-strong); border-radius: var(--i-radius);
+  background: transparent; color: var(--i-text); font: inherit; font-size: .9375rem; font-weight: 600; line-height: 1.2;
+  cursor: pointer; box-shadow: none; transition: background-color .14s ease, border-color .14s ease;
+}
+.insight button:not(.i-bare):hover:not(:disabled) { background: color-mix(in srgb, var(--i-text) 8%, transparent); border-color: var(--i-text); color: var(--i-text); }
+.insight button[aria-pressed=true]:not(.i-bare, .primary) { border-color: var(--i-text); box-shadow: inset 0 -3px var(--i-text); }
+.insight button.primary:not(.i-bare) { background: var(--i-accent); border-color: var(--i-accent); color: var(--i-accent-ink); }
+.insight button.primary:not(.i-bare):hover:not(:disabled) { background: color-mix(in srgb, var(--i-accent) 84%, var(--i-raised)); border-color: transparent; color: var(--i-accent-ink); }
+.insight button:not(.i-bare):disabled { background: transparent; border-color: var(--i-line); color: var(--i-faint); cursor: not-allowed; opacity: 1; }
+.insight button.i-bare { appearance: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; box-shadow: none; }
+.insight button.i-bare:disabled { cursor: not-allowed; opacity: 1; }
+.insight a { color: var(--i-text); font-weight: 600; text-underline-offset: .2em; }
+.insight a.i-action { display: inline-flex; align-items: center; min-height: 44px; }
+.insight :is(button, a, input, select, summary, [tabindex="0"]):focus-visible { outline: 3px solid var(--i-run); outline-offset: 2px; }
+
+.insight label { color: var(--i-dim); font-size: .875rem; font-weight: 600; }
+.insight :is(select, input:not([type=checkbox], [type=range], [type=file])) {
+  display: block; width: 100%; min-width: 0; min-height: 44px; margin-top: .3rem; padding: .5rem .65rem;
+  border: 1px solid var(--i-line-strong); border-radius: var(--i-radius); background-color: var(--i-raised); color: var(--i-text); font: inherit; font-size: 1rem; font-weight: 400;
+}
+.insight :is(select, input):disabled { color: var(--i-faint); opacity: 1; }
+.insight ::placeholder { color: var(--i-faint); opacity: 1; }
+.insight input[type=checkbox] { width: 22px; height: 22px; min-height: 0; margin: 0; flex: none; accent-color: var(--i-accent); }
+.insight input[type=file] { width: 100%; min-width: 0; min-height: 44px; padding: .5rem 0; border: 0; background: none; color: var(--i-dim); font-size: .875rem; }
+.insight input[type=file]::file-selector-button { min-height: 44px; margin-right: .6rem; padding: .5rem .8rem; border: 1px solid var(--i-line-strong); border-radius: var(--i-radius); background: transparent; color: var(--i-text); font: inherit; font-weight: 600; cursor: pointer; }
+.insight input[type=range] { width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--i-run); cursor: pointer; }
+.insight .i-check { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: .7rem; align-items: start; min-height: 44px; padding: .6rem 0; color: var(--i-text); font-weight: 400; font-size: .9375rem; line-height: 1.45; cursor: pointer; }
+
+.insight details { border: 0; background: none; padding: 0; margin: 0; }
+.insight details.i-fold { border-top: 1px solid var(--i-line); }
+.insight details.i-fold > summary, details.insight.i-fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 48px; color: var(--i-text); font-size: .9375rem; font-weight: 600; list-style: none; cursor: pointer; }
+.insight details.i-fold > summary::-webkit-details-marker, details.insight.i-fold > summary::-webkit-details-marker { display: none; }
+.insight details.i-fold > summary::after, details.insight.i-fold > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin-right: 4px; border: solid currentColor; border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); }
+.insight details.i-fold[open] > summary::after, details.insight.i-fold[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.insight details.i-fold > summary > small { margin-left: auto; color: var(--i-faint); font-size: .875rem; font-weight: 400; }
+.insight .i-fold-body { padding: .25rem 0 1.25rem; }
+
+.insight .button-row { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: 0; }
+.insight .button-row:empty { display: none; }
+.insight .i-scroll { max-width: 100%; overflow: auto; overscroll-behavior-x: contain; }
+.insight table { width: 100%; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.insight :is(th, td) { padding: .55rem .75rem .55rem 0; border: 0; border-bottom: 1px solid var(--i-line); background: none; color: var(--i-text); text-align: left; vertical-align: middle; }
+.insight thead th { color: var(--i-faint); font-size: .8125rem; font-weight: 600; }
+.insight caption { padding-bottom: .5rem; color: var(--i-dim); text-align: left; }
+.insight .i-error { color: var(--i-danger); font-weight: 600; }
+
+.insight .i-legend { display: flex; flex-wrap: wrap; gap: .3rem 1.1rem; margin: .6rem 0 0; padding: 0; color: var(--i-dim); font-size: .8125rem; list-style: none; }
+.insight .i-legend li { display: inline-flex; align-items: center; gap: .45rem; margin: 0; }
+.insight .i-key { width: 14px; height: 10px; flex: none; }
+.insight .i-hatched { background: repeating-linear-gradient(135deg, var(--i-line-strong) 0 1px, transparent 1px 5px); }
+.insight .i-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) { .insight *, .insight *::before, .insight *::after { transition: none !important; animation: none !important; } }
+@media (forced-colors: active) { .insight .i-key { forced-color-adjust: none; } }

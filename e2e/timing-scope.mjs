@@ -124,11 +124,9 @@ async function openPage() {
     }});
   })();` });
   await send("Page.navigate", { url: appUrl });
-  await waitUntil(evaluate, `Boolean(document.querySelector('select[aria-label="Analysis scope"]')) && document.querySelector('[data-session-storage-state]')?.dataset.sessionStorageState === 'ready'`, 20000, "analysis scope control and library hydration");
+  await waitUntil(evaluate, `Boolean(document.querySelector('.upload-dropzone input[type="file"]')) && document.querySelector('[data-session-storage-state]')?.dataset.sessionStorageState === 'ready'`, 20000, "video input and library hydration");
   const app = await evaluate(`({ url: location.href, version: document.querySelector('[data-app-version]')?.dataset.appVersion,
-    entryScripts: [...document.scripts].map(script => script.src).filter(Boolean),
-    defaultScope: document.querySelector('select[aria-label="Analysis scope"]').value })`);
-  assert.equal(app.defaultScope, "full", "Full analysis must remain the default on a fresh page.");
+    entryScripts: [...document.scripts].map(script => script.src).filter(Boolean) })`);
   if (!allowDev) assert(!app.entryScripts.some(url => url.includes("@vite/client")), "This benchmark requires a frozen production preview; --allow-dev is for workflow debugging only.");
   if (report.app) assert.deepEqual(app, report.app, "The served build changed between paired runs.");
   else report.app = app;
@@ -147,6 +145,8 @@ async function upload(protocol, fileName) {
   assert(input.result.objectId, "Video input is missing.");
   await send("DOM.setFileInputFiles", { objectId: input.result.objectId, files: [path.resolve(videoDirectory, fileName)] });
   await waitUntil(evaluate, `document.querySelector('.upload-copy strong')?.textContent.trim() === ${JSON.stringify(fileName)} && Boolean(document.querySelector('#upload .analyze-button:not(:disabled)'))`, 25000, `${fileName} ready to analyze`);
+  // The scope choice appears with the video.
+  assert.equal(await evaluate(`document.querySelector('select[aria-label="Analysis scope"]')?.value`), "full", "Full analysis must remain the default on a fresh page.");
   assert.equal(await evaluate(`document.querySelector('video')?.currentTime`), 0, "A fresh video must start at the zero cursor.");
 }
 

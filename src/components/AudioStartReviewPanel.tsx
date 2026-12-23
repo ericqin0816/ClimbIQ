@@ -76,8 +76,7 @@ export default function AudioStartReviewPanel(props: Props) {
 
   return <div className="audio-start-review" data-audio-start-review>
     <h4>Recorded start cue <span>Manual review</span></h4>
-    <p>Search {props.window.start.toFixed(2)}–{props.window.end.toFixed(2)}s of this recording for another countdown.
-      Suggestions only move the review cursor; check the recording before accepting Start.</p>
+    <p>Listen for the start beeps between {props.window.start.toFixed(2)}–{props.window.end.toFixed(2)}s. A match only moves the video. You still accept the start.</p>
     <div className="audio-start-review-actions">
       <button type="button" disabled={!props.file || !props.sourceKey || props.busy || running} onClick={() => void findCue()}>Find a recorded start cue</button>
       {running && <button type="button" onClick={cancelReview}>Cancel audio review</button>}
@@ -86,7 +85,7 @@ export default function AudioStartReviewPanel(props: Props) {
     {message && <p role="status">{message}</p>}
     {visible && <div data-audio-review-result>
       {visible.proposal ? <>
-        <p>Unverified recorded-cue suggestion. This suggestion has not changed accepted timing.</p>
+        <p>Possible start beep. This suggestion has not changed accepted timing.</p>
         <button type="button" disabled={props.busy || running} onClick={() => {
           if (visible.proposal && belongs(visible.source.file, visible.source.sourceKey, visible.source.sourceGeneration, windowKey)) {
             props.onInspect(visible.proposal.rawTime);

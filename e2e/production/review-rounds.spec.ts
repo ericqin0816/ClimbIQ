@@ -80,7 +80,7 @@ test("the shipped policy and source identity are visible without claiming analys
   expect(build.commitSha).toMatch(/^[a-f0-9]{40}$/);
   expect(typeof build.workingTreeDirty).toBe("boolean");
   await expect(page.locator("[data-build-identity]")).toHaveAttribute("data-build-identity", build.commitSha);
-  const entry = page.getByRole("button", { name: "Try a practice recording", exact: true });
+  const entry = page.getByRole("button", { name: "Open practice A", exact: true });
   await expect(entry).toBeEnabled();
   const bounds = await entry.boundingBox();
   const unobscuredBottom = await page.evaluate(() => {
@@ -108,10 +108,10 @@ test("malformed imported text cannot poison a saved attempt", async ({ page }) =
 test("keyboard wall corners can be entered out of order and cleared without inventing points", async ({ page }, testInfo) => {
   test.skip(process.platform === "win32" && testInfo.project.name.startsWith("webkit"), "macOS CI exercises media under WebKit; the local Windows decoder is unavailable.");
   await page.goto("/");
-  await page.getByRole("button", { name: "Try a practice recording", exact: true }).click();
+  await page.getByRole("button", { name: "Open practice A", exact: true }).click();
   await expect(page.locator(".video-meta-line")).toContainText("Ready");
   await page.getByRole("button", { name: "Capture current full-wall frame", exact: true }).click();
-  await page.getByText("Fine-tune corner coordinates", { exact: true }).click();
+  await page.getByText("Type exact corner positions", { exact: true }).click();
   const corners = page.locator(".corner-coordinate-grid fieldset");
   const x = (index: number) => corners.nth(index).getByLabel("X (% of frame)");
   const y = (index: number) => corners.nth(index).getByLabel("Y (% of frame)");
@@ -146,7 +146,7 @@ test("phone frame review keeps its evidence and acceptance action above navigati
   test.skip(process.platform === "win32" && testInfo.project.name.startsWith("webkit"), "Media geometry is verified by macOS WebKit CI.");
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Try a practice recording", exact: true }).click();
+  await page.getByRole("button", { name: "Open practice A", exact: true }).click();
   await expect(page.locator(".video-meta-line")).toContainText("Ready");
   for (const height of [740, 568]) {
     await page.setViewportSize({ width: 320, height });
@@ -179,7 +179,7 @@ test("opening practice lands at its current review action on a phone", async ({ 
   test.skip(process.platform === "win32" && testInfo.project.name.startsWith("webkit"), "Phone media landing is verified by macOS WebKit CI.");
   await page.setViewportSize({ width: 320, height: 568 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Try a practice recording", exact: true }).click();
+  await page.getByRole("button", { name: "Open practice A", exact: true }).click();
   const review = page.getByRole("button", { name: "Review practice Hold 10", exact: true });
   await expect(review).toBeFocused();
   const bounds = await review.boundingBox();
@@ -239,7 +239,7 @@ test("a pending practice landing yields to an outside export action", async ({ p
       document.querySelector("#video-review video")!.dispatchEvent(new Event("loadeddata"));
     };
   });
-  await page.getByRole("button", { name: "Try a practice recording", exact: true }).click();
+  await page.getByRole("button", { name: "Open practice A", exact: true }).click();
   await expect(page.locator("#results .summary-primary-metric strong")).toHaveText("5.600s");
   await expect(page.getByRole("button", { name: "Review practice Hold 10", exact: true })).toBeDisabled();
   await expect.poll(() => page.locator("#video-review video").evaluate(video => (video as HTMLVideoElement).readyState >= 2)).toBe(true);

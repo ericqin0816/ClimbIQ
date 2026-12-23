@@ -1,27 +1,11 @@
-.session-save-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin: 14px 20px;
-}
-
+.session-save-summary { display: flex; align-items: center; justify-content: space-between; gap: 16px 32px; }
 .session-save-summary > div { min-width: 0; }
-.session-save-summary strong { overflow-wrap: anywhere; }
-.session-save-summary p { margin: 5px 0 0; max-width: 60ch; }
-.session-save-summary > button { flex-shrink: 0; }
-.session-card > .status-message { margin: 0 20px 14px; }
-
-.run-summary .summary-contact-review { display: grid; gap: 10px; min-width: 0; }
-.run-summary .summary-contact-review button { justify-self: start; white-space: normal; }
-
-@media (max-width: 540px) {
-  .session-save-summary { align-items: stretch; flex-direction: column; }
-}
-.layout-grid > .session-card { order: 8; }
-.layout-grid > .export-card { order: 9; }
-.build-identity { padding: 16px 0; font-size: .75rem; color: #65717c; overflow-wrap: anywhere; }
+.session-save-summary strong { font-size: 1.125rem; overflow-wrap: anywhere; }
+.session-save-summary > button { min-width: 180px; min-height: 52px; flex: none; }
+.session-details-content { display: grid; gap: 18px; padding-top: 6px; }
+.session-details .single-field { max-width: none; }
+.session-load-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.session-load-row select { flex: 1 1 240px; }
 @media (max-width: 720px) {
-  .mobile-workflow-enabled .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 20px; }
-  .mobile-workflow-enabled .hero-actions > * { width: 100%; justify-content: center; }
+  .session-save-summary { align-items: stretch; flex-direction: column; }
 }

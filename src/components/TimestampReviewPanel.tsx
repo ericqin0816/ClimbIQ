@@ -64,7 +64,7 @@ export default function TimestampReviewPanel(props: TimestampReviewPanelProps) {
   };
   return <section ref={region} tabIndex={-1} className="timestamp-review" data-navigation-only={props.navigationOnly || undefined} aria-labelledby="timestamp-review-title" aria-live="polite">
     <div className="timestamp-review-heading">
-      <div><span className="review-eyebrow">{props.navigationOnly ? "Manual frame review" : "Review before accepting"}</span><h3 id="timestamp-review-title">{props.label}</h3></div>
+      <h3 id="timestamp-review-title">{props.label}</h3>
       {props.confidence ? <span className="review-confidence">{props.confidence} confidence</span> : null}
     </div>
     <div className="timestamp-review-times">
@@ -92,9 +92,9 @@ export default function TimestampReviewPanel(props: TimestampReviewPanelProps) {
         onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); closeJump(); } }} />
         <button type="submit" disabled={!ready || !validJump}>Jump</button>
       </div>
-      <p id={`${jumpId}-hint`}>Move the cursor, then check the displayed frame before accepting.</p>
+      <p id={`${jumpId}-hint`}>Then check the frame before you accept it.</p>
     </form>}
-    {props.navigationOnly && <p id="timestamp-review-navigation" className="review-navigation-hint">Find the actual event. This cursor is not a prediction.</p>}
+    {props.navigationOnly && <p id="timestamp-review-navigation" className="review-navigation-hint">Step to the real moment. This cursor is not a prediction.</p>}
     <div className="button-row timestamp-review-actions">
       <button className="primary" disabled={!ready} aria-describedby={`${props.navigationOnly ? "timestamp-review-navigation " : ""}timestamp-review-instruction timestamp-review-frame-source`} onClick={props.onAccept}>{ready ? `${props.acceptLabel} at ${time.toFixed(3)}s` : "Pause and wait for the frame"}</button>
       <button disabled={props.busy} onClick={props.onReturn}>{props.navigationOnly ? "Return to cursor" : "Return to suggestion"}</button>

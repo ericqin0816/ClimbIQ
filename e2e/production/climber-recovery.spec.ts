@@ -79,7 +79,7 @@ test("opposing authored lanes offer frame-safe climber setup with cancellation a
   await expect(page.locator(".timestamp-review-actions .primary")).toBeEnabled();
   await page.locator(".timestamp-review-actions .primary").click();
   await expect(page.locator('[aria-label="Your next step"]').getByRole("link", { name: "Save this attempt", exact: true })).toBeVisible();
-  await expect(page.locator('[aria-label="Your next step"]')).not.toContainText("Two lane regions need a choice");
+  await expect(page.locator('[aria-label="Your next step"]')).not.toContainText("Which climber is yours?");
 });
 
 test("keyboard region rejects incomplete/bounded/empty input and valid Apply clears athlete-specific annotations", async ({ page }) => {

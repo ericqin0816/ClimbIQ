@@ -1,6 +1,5 @@
-.audio-start-review { border-top: 1px solid #d4d9df; margin-top: 8px; padding-top: 8px; min-width: 0; }
-.audio-start-review h4 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 6px; font-size: .9rem; }
-.audio-start-review h4 span { color: #626a74; font-size: .65rem; font-weight: 500; }
-.audio-start-review p { margin: 7px 0; font-size: .75rem; line-height: 1.5; }
-.audio-start-review-actions { display: flex; flex-wrap: wrap; gap: 6px; }
-.audio-start-review button { min-width: 0; padding: 8px; font-size: .75rem; }
+.audio-start-review { display: grid; min-width: 0; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.audio-start-review h4 span { margin-left: 6px; color: var(--text-faint); font-size: .8125rem; font-weight: 400; }
+.audio-start-review p { color: var(--text-dim); font-size: .875rem; }
+.audio-start-review-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.audio-start-review [data-audio-review-result] { display: grid; gap: 8px; justify-items: start; }

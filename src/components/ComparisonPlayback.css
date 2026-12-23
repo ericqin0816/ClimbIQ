@@ -1,34 +1,33 @@
-.comparison-playback { border-top: 1px solid #d6dede; padding-top: 1rem; min-width: 0; }
+.comparison-playback { display: grid; gap: .8rem; min-width: 0; padding-top: 1.25rem; border-top: 1px solid var(--i-line); }
+.comparison-playback > * { min-width: 0; }
 #comparison-replay { scroll-margin-top: 76px; }
-#comparison-replay:focus-visible { outline: 2px solid #2864dc; outline-offset: 4px; }
-.comparison-replay-next { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin: .8rem 0; }
-.comparison-replay-next p { margin: 0; }
-.comparison-replay-help > summary { min-height: 44px; cursor: pointer; font-size: .8rem; }
-.comparison-playback .comparison-playback-status { color: #203c3a; font-weight: 600; margin: .6rem 0; }
-.comparison-verified { color: #246646; font-weight: 600; }
-.comparison-playback p { font-size: .85rem; line-height: 1.6; }
-.comparison-players { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1rem 0; }
+#comparison-replay:focus { outline: none; }
+#comparison-replay:focus-visible { outline: 3px solid var(--i-run); outline-offset: 6px; }
+.comparison-replay-next { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.comparison-replay-next:empty { display: none; }
+.comparison-playback .comparison-playback-status { font-weight: 700; }
+.comparison-verified { color: var(--i-go); font-size: .875rem; font-weight: 700; }
+.comparison-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
+/* Rows line up across both sides, so the two pictures always start level. */
 .comparison-players > .comparison-player { display: contents; }
 .comparison-player > * { min-width: 0; }
-.comparison-player-name { grid-row: 1; }
-.comparison-player-source { grid-row: 2; display: grid; align-content: start; gap: .7rem; }
+.comparison-player-name { grid-row: 1; font-size: .9375rem; line-height: 1.35; overflow-wrap: anywhere; }
+.comparison-player-source { grid-row: 2; display: grid; align-content: start; gap: .5rem; }
 .comparison-player-media { grid-row: 3; }
 .comparison-players.is-ready .comparison-player-media { grid-row: 2; }
 .comparison-players.is-ready .comparison-player-source { grid-row: 3; }
-.comparison-attachment-fields { display: grid; gap: .7rem; padding-top: .4rem; }
-.comparison-change-recording > summary { cursor: pointer; min-height: 44px; font-size: .8rem; }
+.comparison-attachment-fields { display: grid; gap: .5rem; justify-items: start; }
+.comparison-attachment-fields label { width: 100%; }
+.comparison-change-recording > summary { display: flex; align-items: center; min-height: 44px; font-size: .875rem; text-decoration: underline; text-underline-offset: .2em; cursor: pointer; }
 .comparison-change-recording > summary[hidden] { display: none; }
-.comparison-players strong { overflow-wrap: anywhere; }
-.comparison-players video { width: 100%; height: 280px; object-fit: contain; background: #141d24; border-radius: .6rem; }
-.comparison-players input[type=file] { width: 100%; min-width: 0; white-space: normal; font-size: .75rem; }
-.comparison-playback input[type=range] { display: block; width: 100%; min-height: 44px; }
-.comparison-playback .button-row { flex-wrap: wrap; }
-.comparison-playback button { white-space: normal; min-height: 44px; }
-.comparison-recording-check { display: flex; gap: .5rem; align-items: start; font-size: .8rem; }
-.comparison-recording-check input { width: auto; flex-shrink: 0; margin-top: .2rem; }
-@media(max-width: 480px) { .comparison-players { gap: .5rem; } }
-@media(max-width: 720px) {
+.comparison-players video { display: block; width: 100%; height: 320px; object-fit: contain; border-radius: var(--i-radius); background: var(--i-text); }
+.comparison-elapsed input { display: block; }
+@media (max-width: 480px) { .comparison-players { gap: .5rem; } }
+@media (max-width: 720px) {
   #comparison-replay { scroll-margin-top: 14px; }
+  /* Tight enough that both pictures clear the bottom navigation on a short phone. */
+  .comparison-playback { gap: .4rem; padding-top: .9rem; }
+  .comparison-replay-next { gap: .4rem; }
   .comparison-replay-next > button { width: 100%; }
   .comparison-players video { height: min(26vh, 210px); height: min(26svh, 210px); }
 }

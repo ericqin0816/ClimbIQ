@@ -29,7 +29,7 @@ export function StartBodyRegionEditor({ zone, disabled, onApply }: {
 
   return <fieldset disabled={disabled} className="body-region-editor" aria-describedby={`${id}-help`}>
     <legend>Climber region with keyboard</legend>
-    <p id={`${id}-help`} className="muted">Enter edges as percentages of the captured image, measured from its left and top. Enclose your climber and exclude the other lane. Apply changes only when the region matches the image.</p>
+    <p id={`${id}-help`} className="muted">Type each edge as a percentage of the image, from the left and top. Fit your climber and leave out the other lane.</p>
     <div className="form-grid">
       {fields.map(field => <label key={field} htmlFor={`${id}-${field}`}>
         {field[0].toUpperCase() + field.slice(1)} edge (%)

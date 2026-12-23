@@ -71,7 +71,7 @@ async function openPage() {
   });
   await send("Page.enable"); await send("Runtime.enable"); await send("Network.enable");
   await send("Page.navigate", { url: appUrl });
-  await until(evaluate, `Boolean(document.querySelector('select[aria-label="Analysis scope"]')) && document.querySelector('[data-session-storage-state]')?.dataset.sessionStorageState === 'ready'`, "app and saved library");
+  await until(evaluate, `Boolean(document.querySelector('.upload-dropzone input[type="file"]')) && document.querySelector('[data-session-storage-state]')?.dataset.sessionStorageState === 'ready'`, "app and saved library");
   const app = await evaluate(`({ url:location.href, version:document.querySelector('[data-app-version]')?.dataset.appVersion,
     entryScripts:[...document.scripts].map(script=>script.src).filter(Boolean) })`);
   if (!allowDev) assert(!app.entryScripts.some(url => url.includes("@vite/client")), "Use an immutable production preview; --allow-dev is for workflow debugging only.");

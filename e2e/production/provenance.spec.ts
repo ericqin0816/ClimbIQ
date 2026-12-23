@@ -45,8 +45,7 @@ async function libraryBackup(page: Page) {
 
 test("imported Start provenance survives session edits, save, reload and re-export without video", async ({ page }) => {
   await importKnownAnalysis(page);
-  await page.getByText("Session details & saved analyses", { exact: true }).click();
-  await page.getByText("Session name and athlete details", { exact: true }).click();
+  await page.getByText("Name, athlete and notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "Notes", exact: true }).fill("Session edits preserve the original Start provenance.");
   await page.getByRole("button", { name: "Save Session", exact: true }).click();
   await expect(page.locator(".session-card .status-message")).toContainText("Saved");

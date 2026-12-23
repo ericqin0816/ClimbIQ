@@ -98,7 +98,7 @@ try {
   for (const fileName of fileNames) {
     await send("Page.navigate", { url });
     await until(`
-      Boolean(document.querySelector('#upload .analyze-button')) &&
+      Boolean(document.querySelector('.upload-dropzone input[type=file]')) &&
       document.querySelector('[data-session-storage-state]')?.dataset.sessionStorageState === 'ready'
     `, "loaded app");
     const app = await evaluate(`({
