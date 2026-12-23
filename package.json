@@ -41,7 +41,9 @@
     "test": "vitest run",
     "test:workflow": "npm run build && playwright test",
     "fixtures:generate": "node scripts/generate-practice-videos.mjs",
-    "study:evaluate": "node scripts/evaluate-validation-study.mjs"
+    "study:evaluate": "node scripts/evaluate-validation-study.mjs",
+    "test:lane-clock-decode": "node e2e/lane-clock-decode.mjs",
+    "benchmark:lane-clock": "node scripts/lane-clock-benchmark.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.112",
