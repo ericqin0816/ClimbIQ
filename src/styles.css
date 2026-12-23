@@ -5048,6 +5048,214 @@ td,
   }
 }
 
+/* ============================================================
+   Premium polish layer
+   Motion, depth and micro-interaction on top of the flat
+   editorial system. Deliberately restrained: the look is
+   unchanged, it just feels more alive and crafted. All entrance
+   motion is opt-in via prefers-reduced-motion: no-preference.
+   ============================================================ */
+
+/* --- Depth: lift the white surfaces off the cream page ------- */
+.card,
+.run-summary,
+.advanced-workspace {
+  box-shadow: 0 1px 2px rgba(20, 22, 26, 0.05), 0 6px 20px -6px rgba(20, 22, 26, 0.1);
+}
+
+/* The floating tray should read as clearly elevated */
+.analysis-tray {
+  box-shadow: 0 2px 6px rgba(20, 22, 26, 0.08), 0 18px 44px rgba(20, 22, 26, 0.13);
+}
+
+/* Sticky workflow nav casts a soft shadow so it separates when pinned */
+.workflow-nav {
+  box-shadow: 0 6px 16px -13px rgba(20, 22, 26, 0.4);
+  transition: box-shadow 160ms ease;
+}
+
+/* --- Interaction feedback ----------------------------------- */
+button,
+.button-link,
+.file-button,
+.upload-action,
+.workflow-nav a,
+.segmented button {
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    transform 120ms ease;
+}
+
+button:active:not(:disabled),
+.button-link:active,
+.file-button:active {
+  transform: translateY(1px);
+}
+
+/* Upload dropzone: the main entry point should feel tactile */
+.upload-dropzone {
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 220ms ease;
+}
+
+.upload-dropzone:hover {
+  box-shadow: 0 8px 24px -12px rgba(20, 22, 26, 0.3);
+}
+
+/* Completed workflow steps animate their state change */
+.workflow-nav a span {
+  transition:
+    background-color 220ms ease,
+    border-color 220ms ease,
+    color 220ms ease;
+}
+
+/* --- Hero: ambient glow, technical grid, gradient headline ---- */
+.hero {
+  position: relative;
+  isolation: isolate;
+}
+
+.hero-content {
+  position: relative;
+  z-index: 1;
+}
+
+/* Ambient colour wash — a cool spotlight from the top-right,
+   a faint teal counter-glow bottom-left, plus a top highlight. */
+.hero::before {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background:
+    radial-gradient(80% 65% at 84% -12%, rgba(88, 132, 240, 0.32), transparent 62%),
+    radial-gradient(60% 55% at 8% 120%, rgba(72, 190, 214, 0.14), transparent 60%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 36%);
+  pointer-events: none;
+}
+
+/* Technical grid, masked so it fades into the dark */
+.hero::after {
+  content: "";
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(120% 95% at 78% -6%, #000 0%, transparent 64%);
+  mask-image: radial-gradient(120% 95% at 78% -6%, #000 0%, transparent 64%);
+  pointer-events: none;
+}
+
+/* Headline gets a soft top-lit gradient sheen */
+.hero h1 {
+  background: linear-gradient(176deg, #ffffff 30%, #b7becb 118%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+/* Eyebrow becomes an accent label with a leading rule */
+.hero .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: #a9c0f0;
+  font-weight: 580;
+  letter-spacing: 0.01em;
+}
+
+.hero .eyebrow::before {
+  content: "";
+  width: 24px;
+  height: 1px;
+  background: linear-gradient(90deg, #5a84f0, transparent);
+}
+
+/* Primary CTA gains a trailing arrow that nudges on hover */
+.hero-primary::after {
+  content: "→";
+  margin-left: 9px;
+  font-size: 1.02em;
+  transition: transform 180ms ease;
+}
+
+.hero-primary:hover::after {
+  transform: translateX(4px);
+}
+
+/* --- Entrance & living motion (opt-in only) ----------------- */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes climbiq-rise {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes climbiq-ready-pulse {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 rgba(39, 122, 70, 0.45);
+    }
+    50% {
+      box-shadow: 0 0 0 4px rgba(39, 122, 70, 0);
+    }
+  }
+
+  .hero-content > * {
+    animation: climbiq-rise 620ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .hero-content > .eyebrow {
+    animation-delay: 40ms;
+  }
+  .hero-content > h1 {
+    animation-delay: 110ms;
+  }
+  .hero-content > .hero-copy {
+    animation-delay: 190ms;
+  }
+  .hero-content > .hero-actions {
+    animation-delay: 270ms;
+  }
+
+  .layout-grid > * {
+    animation: climbiq-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .layout-grid > *:nth-child(2) {
+    animation-delay: 60ms;
+  }
+  .layout-grid > *:nth-child(3) {
+    animation-delay: 120ms;
+  }
+  .layout-grid > *:nth-child(4) {
+    animation-delay: 170ms;
+  }
+  .layout-grid > *:nth-child(n + 5) {
+    animation-delay: 210ms;
+  }
+
+  /* The "ready" status dot gently breathes */
+  .summary-status.ready i {
+    animation: climbiq-ready-pulse 2.4s ease-in-out infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after {
