@@ -45,8 +45,7 @@ export default function WallReadout({ stations, phases, progress, canShow, onSho
       <rect className="wall-pad" x={WALL_WIDTH * .38} y="3" width={WALL_WIDTH * .24} height="7" />
       {SPEED_ROUTE_BOLTS.map(hold => {
         const y = (1 - hold.wall.yMeters / 15) * WALL_HEIGHT;
-        // Spread the route sideways a little; heights stay true.
-        const x = WALL_WIDTH / 2 + (hold.wall.xMeters / 3 - .5) * WALL_WIDTH * 1.9;
+        const x = hold.wall.xMeters / 3 * WALL_WIDTH;
         const passed = WALL_HEIGHT - y <= lit && reached > 0;
         return <path key={hold.id} className={`wall-hold${passed ? " is-lit" : ""}${hold.id === 10 ? " is-ten" : ""}`}
           d="M-5-4-1.2-1.8 3.4-4.6 1.9-.6 4.8 3.6.6 1.9-3.8 4.8-1.8.8Z"
