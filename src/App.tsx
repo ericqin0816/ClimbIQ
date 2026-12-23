@@ -61,8 +61,9 @@ import type { Hold10SecondPassResult } from "./lib/hold10SecondPass";
 import type { Hold10TargetResolution } from "./lib/holdTarget";
 import { resolveHold10Target } from "./lib/holdTarget";
 import { analyzePoseVideo, PoseAnalysisCancelledError } from "./lib/poseAnalysis";
+import { chooseLaneClock, laneClockDetection, type LaneClockChoice } from "./lib/laneClock/chooseLaneClock";
 import { analyzeRouteSplits } from "./lib/routeSplits";
-import { resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
+import { DEFAULT_ANALYSIS_SESSION_SETTINGS, resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
 import {
   alignStandardSpeedRouteWithFallback,
   type RouteAlignmentResult,
@@ -2051,6 +2052,42 @@ function App() {
     };
   }
 
+  /**
+   * Read the whole climb from the lane's own light. Returns null when the wall
+   * has no usable light, so the older cue-by-cue search can still try.
+   */
+  async function measureLaneClock(signal: AbortSignal): Promise<{ choice: LaneClockChoice; frames: number } | null> {
+    const file = videoFileRef.current;
+    // ?timing=cues forces the older search, to test or compare it on a wall that has lights.
+    if (!file || new URLSearchParams(location.search).get("timing") === "cues") return null;
+    const climber = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+    // The default window exists for the older search, which is too slow to read a
+    // whole recording. Every frame is read here, so only a chosen window applies.
+    const defaultWindow = startSearchStart === DEFAULT_ANALYSIS_SESSION_SETTINGS.startSearchStart &&
+      startSearchEnd === DEFAULT_ANALYSIS_SESSION_SETTINGS.startSearchEnd;
+    const official = Number(officialTotalTime);
+    try {
+      const { analyzeLaneClock } = await import("./lib/laneClock/analyzeLaneClock");
+      const result = await analyzeLaneClock(file, {
+        signal,
+        ...(defaultWindow ? {} : { startWindow: { start: startSearchStart, end: startSearchEnd } }),
+        ...(climber ? { climber: { x: climber.x1, y: climber.y1, width: climber.x2 - climber.x1, height: climber.y2 - climber.y1 } } : {}),
+        onProgress: (stage, fraction) => setAutoAnalysisStatus(stage === "fit"
+          ? "Matching the lane lights to your climb…"
+          : `Reading every frame for the lane lights: ${Math.round(fraction * 100)}/100…`),
+      });
+      return {
+        choice: chooseLaneClock(result, { officialTotalSeconds: official > 0 ? official : undefined,
+          climber: climber && { x: climber.x1, y: climber.y1, width: climber.x2 - climber.x1, height: climber.y2 - climber.y1 } }),
+        frames: result.frameCount,
+      };
+    } catch (error) {
+      if (signal.aborted) throw new PoseAnalysisCancelledError();
+      console.warn("Lane clock unavailable; using the cue search instead", error);
+      return null;
+    }
+  }
+
   async function runAutomaticAnalysis() {
     const video = videoRef.current;
     if (!video || !metadata?.metadataLoaded) {
@@ -2113,6 +2150,44 @@ function App() {
       await runWithVideoRestore(
         video,
         async () => {
+          const measured = await measureLaneClock(abortController.signal);
+          if (abortController.signal.aborted) throw new PoseAnalysisCancelledError();
+          const sharedStart = measured?.choice.kind === "choose-climber" ? measured.choice.sharedStart : null;
+          if (measured && (measured.choice.kind === "accept" || sharedStart)) {
+            const { choice, frames } = measured;
+            const clock = choice.kind === "accept" ? choice.clock : (choice as Extract<LaneClockChoice, { kind: "choose-climber" }>).clocks[0];
+            const start = laneClockDetection(clock, "start", frames), finish = laneClockDetection(clock, "finish", frames);
+            const acceptedStart = Math.max(0, roundTime(start.rawTime! + startSignalOffset));
+            const lightZone: NormalizedZone = { ...start.debug.normalizedZone!, id: "startLight" };
+            startReplacementCommitted = true;
+            setAnalysisBuild(APP_BUILD);
+            acceptTimestamp("startSignal", acceptedStart, "Start light detection", start.confidence, {
+              detectedRawTime: start.rawTime, offsetApplied: startSignalOffset, note: start.reason,
+              observationIntervalSeconds: start.observationIntervalSeconds,
+            });
+            setStartResult(start);
+            setStartEvidenceStatus(start.reason);
+            if (choice.kind !== "accept") {
+              // Both lanes share this start, but only the user knows which finish is theirs.
+              const reason = (choice as Extract<LaneClockChoice, { kind: "choose-climber" }>).reason;
+              setFinishResult({ ...finish, detected: false, rawTime: undefined, confidence: "None", reason: FINISH_LANE_SELECTION_REQUIRED });
+              setFinishStatus(reason);
+              setAutoAnalysisStatus(`${reason} Choose yours to finish the timing.`);
+              return;
+            }
+            setZones(current => ({ ...current, startLight: lightZone }));
+            setFinishResult(finish);
+            acceptTimestamp("finishPad", finish.rawTime!, "Finish light detection", finish.confidence, {
+              detectedRawTime: finish.rawTime, note: finish.reason, observationIntervalSeconds: finish.observationIntervalSeconds,
+            });
+            setFinishStatus(`Finish light at ${finish.rawTime!.toFixed(3)}s.${choice.otherClimbs ? ` This video also shows ${choice.otherClimbs} other climb${choice.otherClimbs === 1 ? "" : "s"} on this lane. Set a start window in Review tools to time a different one.` : ""}`);
+            const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+            await continueAutomaticAnalysisAfterStart(video, acceptedStart,
+              { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, lightZone), analysisLightZone: lightZone },
+              "Automatically accepted.", abortController.signal, undefined,
+              { rawTime: finish.rawTime!, zone: lightZone, calibration: {}, confidence: finish.confidence, accepted: true });
+            return;
+          }
           const {
             decision,
             automaticStart,
@@ -2233,9 +2308,9 @@ function App() {
       if (!startReplacementCommitted) restorePreviousAnalysis();
       if (error instanceof PoseAnalysisCancelledError || abortController.signal.aborted) {
         setAutoAnalysisStatus(startReplacementCommitted
-          ? "Quick Analyze cancelled. Completed stages remain on screen; unfinished stages may need another run."
-          : hadPreviousAnalysis ? "Quick Analyze cancelled. The previous analysis was restored because no replacement Start was committed."
-            : "Quick Analyze cancelled before a Start was committed.");
+          ? "Analysis cancelled. Completed stages remain on screen; unfinished stages may need another run."
+          : hadPreviousAnalysis ? "Analysis cancelled. The previous analysis was restored because no replacement Start was committed."
+            : "Analysis cancelled.");
       } else {
         setAutoAnalysisStatus(`${error instanceof Error ? `Quick Analyze stopped: ${error.message}` : "Quick Analyze stopped."}${!startReplacementCommitted && hadPreviousAnalysis ? " The previous analysis was restored." : ""}`);
       }
@@ -2310,9 +2385,10 @@ function App() {
     notePrefix: string,
     signal?: AbortSignal,
     preflightMovement?: FirstMovementDetectionResult,
+    measuredFinish?: AutomaticFinishOutcome,
   ): Promise<void> {
-    setAutoAnalysisStatus("Start found. Checking the verified lane light for the finish…");
-    const finishAttempt = await detectAndMaybeAcceptFinish(
+    if (!measuredFinish) setAutoAnalysisStatus("Start found. Checking the verified lane light for the finish…");
+    const finishAttempt = measuredFinish ?? await detectAndMaybeAcceptFinish(
       video,
       acceptedStart,
       context.analysisLightZone,
@@ -2452,8 +2528,8 @@ function App() {
       analysisBodyZone,
     );
     const routeSummary = locatedRoute.aligned
-      ? ` ${locatedRoute.diagnostics.matchedHoldIds.length}/20 visible holds were registered to the video.`
-      : ` Hold markers were hidden because visual registration was not trustworthy: ${locatedRoute.reason}`;
+      ? ` Matched ${locatedRoute.diagnostics.matchedHoldIds.length} of 20 holds.`
+      : " Hold markers are hidden because the holds could not be matched reliably.";
 
     const maxSafeFps = (poseEnd - acceptedStart) * biomechanics.settings.sampleFps > 450
       ? 5
@@ -2501,7 +2577,7 @@ function App() {
           ? ` Finish was bounded at ${automaticFinish.rawTime.toFixed(3)}s from verified light evidence and still needs frame review before it becomes an accepted time.`
           : "";
         setAutoAnalysisStatus(
-          `Quick Analyze finished: ${poseResult.metrics.validFrames}/${poseResult.metrics.requestedFrames} usable COM frames${automaticMovementAccepted ? ", with start and first movement accepted." : "; first movement still needs review."}${routeSummary}${finishReviewNote}${boundaryStatusNote}`,
+          `Done. Tracked your body on ${poseResult.metrics.validFrames} of ${poseResult.metrics.requestedFrames} frames.${automaticMovementAccepted ? "" : " First movement still needs a look."}${routeSummary}${finishReviewNote}${boundaryStatusNote}`,
         );
       } else if (poseResult.metrics.detectedFrames === 0) {
         setAutoAnalysisStatus("Timing finished, but the pose scan still found no athlete. Recheck the wall corners and make the Start Body Zone surround the climber at the start.");
