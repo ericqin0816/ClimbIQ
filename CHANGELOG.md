@@ -15,8 +15,7 @@ observations are recorded in [benchmarks](benchmarks).
 - Stop and say so when an official time you entered disagrees with the lane light.
 - Follow the climber with crops that move with them, and smooth the result over
   the whole climb. Tracking now works on all eight recordings and gives a usable
-  position on 85% to 100% of sampled frames, up from 38 of 53 on IMG_9199, for
-  example, and from nothing on three of them. Default sampling is 10 frames per second instead of 5.
+  position on 84% to 100% of the sampled frames. Default sampling is 10 frames per second instead of 5.
 - Measure the wall from the 20 known hold positions, so metres and speeds no
   longer rely on the lane lights. The old estimate remains as the fallback.
 - Redesign the timer, results, comparison and training log.
