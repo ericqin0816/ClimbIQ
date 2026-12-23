@@ -243,6 +243,26 @@ th { color: var(--text-faint); font-size: .8125rem; font-weight: 500; }
 .timer-unsure .timer-face .timer-point { scale: .65; transform-box: fill-box; transform-origin: center; }
 [data-light="scan"] .timer-digits { animation: clock-wait 1.6s ease-in-out infinite alternate; }
 @keyframes clock-wait { to { color: #5877d8; } }
+/* The clock stops: one hit, then still. Only the whole number moves, so it is never wrong mid-way. */
+.board { overflow-x: clip; }
+.board-clock { position: relative; scroll-margin: 80px 0; }
+.board-clock > * { position: relative; }
+[data-light="done"] .timer-digits { transform-origin: 0 100%; animation: clock-land .6s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+@keyframes clock-land { from { transform: scale(1.16); opacity: .35; } 35% { opacity: 1; } }
+[data-light="done"] .board-clock::before {
+  position: absolute;
+  inset: -70px calc(var(--gutter) * -1) -60px -48px;
+  content: "";
+  background: radial-gradient(closest-side, rgb(33 208 108 / .55), transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: clock-glow 1.5s ease-out;
+}
+@keyframes clock-glow { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+[data-light="done"] .lane-light { transform-origin: 0 0; animation: light-stop .7s ease-out; }
+@keyframes light-stop { from { transform: scaleY(4); } }
+[data-light="done"] .wall-lit { animation: wall-fill .9s cubic-bezier(.2, .7, .3, 1) backwards; }
+@keyframes wall-fill { from { transform: scaleY(0); } }
 .board h1:not(.visually-hidden) { font: 600 clamp(1.75rem, 3.2vw, 2.75rem)/1.08 var(--font-display); }
 .summary-primary-metric { display: grid; gap: 14px; }
 .summary-primary-metric h2 { overflow: hidden; color: var(--text-dim); font-size: 1rem; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
@@ -250,6 +270,8 @@ th { color: var(--text-faint); font-size: .8125rem; font-weight: 500; }
 .clock-confidence { font-weight: 600; }
 .confidence-high .clock-confidence { color: var(--go); }
 .confidence-medium .clock-confidence, .confidence-low .clock-confidence, .confidence-none .clock-confidence { color: var(--warn); }
+.clock-concern { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 0 18px; }
+.clock-concern p { max-width: 60ch; color: var(--text); }
 .timing-precision-note { color: var(--text-faint); font-size: .8125rem; }
 
 /* Picking a video */
@@ -340,6 +362,11 @@ th { color: var(--text-faint); font-size: .8125rem; font-weight: 500; }
 .quick-analysis-box .status-message { color: var(--text); }
 [data-light="done"] .quick-analysis-box .status-message { color: var(--text-dim); font-size: .875rem; }
 [data-light="scan"] .quick-analysis-box .status-message { color: var(--run); }
+/* The time is in and only tracking is left: progress steps back. */
+[data-light="scan"] .analyze-more .quiet, [data-tracking] :is(.analyze-row, .analyze-more .quiet) { display: none; }
+[data-tracking] .wall-station.is-empty .wall-station-time { animation: clock-wait 1.6s ease-in-out infinite alternate; }
+.tracking-progress { height: 3px; overflow: hidden; background: var(--line); }
+.tracking-progress span { display: block; height: 100%; background: var(--run); transform-origin: 0 0; transition: transform .4s linear; }
 .start-evidence p { color: var(--text-dim); font-size: .875rem; }
 
 /* Below the board */

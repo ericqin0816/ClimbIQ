@@ -10,7 +10,7 @@ export interface MobileWorkflowProps {
   savedCount: number;
 }
 
-export type NextStepStage = "waiting" | "loading" | "ready" | "analyzing" | "review-start" | "review-finish" | "select-climber" | "preparing-climber" | "results";
+export type NextStepStage = "waiting" | "loading" | "ready" | "analyzing" | "tracking" | "review-start" | "review-finish" | "select-climber" | "preparing-climber" | "results";
 
 export interface NextStepCardProps {
   stage: NextStepStage;
@@ -140,6 +140,7 @@ const STEP_COPY: Record<NextStepStage, { title: string; description: string }> =
   loading: { title: "Opening your video", description: "This takes a moment for long clips." },
   ready: { title: "Ready to time.", description: "Full analysis finds your time, splits and body movement. Start & finish only is quicker." },
   analyzing: { title: "Reading your climb", description: "Keep ClimbIQ open until it finishes." },
+  tracking: { title: "Your time is in.", description: "Now following your body up the wall. Cancel any time and the clock stays." },
   "review-start": { title: "Check the start.", description: "Step to the frame where the start signal goes, then accept it." },
   "review-finish": { title: "Check the finish.", description: "Find the frame where the climber hits the pad. The clock stops when you accept it." },
   "select-climber": { title: "Which climber is yours?", description: "Start is accepted, but two lanes could be yours. Mark your climber, or set the finish yourself." },

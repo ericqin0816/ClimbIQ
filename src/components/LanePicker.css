@@ -1,0 +1,14 @@
+/* A race scoreboard: lanes sit side by side, in the order they are on the wall. */
+.lane-picker { display: grid; gap: 18px; }
+.lane-picker h2 { font: 600 clamp(1.5rem, 2.6vw, 2.125rem)/1.1 var(--font-display); }
+.lane-picker > p { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; color: var(--text-dim); }
+.lane-picker > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.lane-picker > div > button { display: grid; align-content: start; justify-content: start; justify-items: start; gap: 14px; min-width: 0; padding: 16px 20px 20px; border-color: var(--line-strong); border-top: 4px solid var(--accent); text-align: left; }
+.lane-picker > div > button:hover { background: var(--surface-raised); }
+.lane-picker > div > button > span { color: var(--text-dim); font-size: 1.0625rem; font-weight: 600; }
+.lane-picker > div > button small { color: var(--warn); font-size: .875rem; font-weight: 400; }
+.lane-picker .timer-digits { height: clamp(68px, 7vw, 104px); animation: none; }
+@media (max-width: 720px) {
+  .lane-picker > div { gap: 10px; }
+  .lane-picker > div > button { gap: 10px; padding: 12px 16px 16px; }
+}

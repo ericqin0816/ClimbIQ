@@ -10,33 +10,38 @@ const clock = (x: number, start: number, total: number, confidence: LaneClock["c
 const choose = (clocks: LaneClock[], options = {}) => chooseLaneClock({ clocks, reason: null }, options);
 
 describe("chooseLaneClock", () => {
-  it("accepts one clear lane", () => {
-    expect(choose([clock(0.33, 9.4, 12.24)])).toMatchObject({ kind: "accept", clock: { total: 12.24 }, otherClimbs: 0 });
-  });
-  it("never accepts a Low reading", () => {
+  const leftClimber = { x: 0.1, y: 0.4, width: 0.4, height: 0.4 }, rightClimber = { x: 0.6, y: 0.4, width: 0.3, height: 0.4 };
+  it("accepts one clear lane and never a Low reading", () => {
+    expect(choose([clock(0.33, 9.4, 12.24)])).toMatchObject({ kind: "accept", clock: { total: 12.24 } });
     expect(choose([clock(0.33, 9.4, 12.24, "Low")]).kind).toBe("none");
   });
-  it("asks which climber when two lanes finish together", () => {
-    const choice = choose([clock(0.75, 5, 9.1), clock(0.3, 5, 10.4)]);
-    expect(choice).toMatchObject({ kind: "choose-climber", sharedStart: { time: 5 }, reason: "Two climbers finished in this video: left 10.40 s, right 9.10 s." });
+  it("asks when two lanes finish, left lane first, even if they started apart", () => {
+    expect(choose([clock(0.75, 5, 9.1), clock(0.3, 5.2, 10.4)])).toMatchObject({ kind: "choose", sameLane: false, clocks: [{ total: 10.4 }, { total: 9.1 }] });
   });
-  it("does not claim a shared start when the lanes started apart", () => {
-    expect(choose([clock(0.75, 5, 9.1), clock(0.3, 6.5, 10.4)])).toMatchObject({ kind: "choose-climber", sharedStart: null });
+  it("asks about neighbouring lanes in a wide shot", () => {
+    expect(choose([clock(0.42, 5, 10), clock(0.58, 5, 8.4)])).toMatchObject({ kind: "choose", sameLane: false });
+  });
+  it("asks which of several climbs on one lane, in order", () => {
+    expect(choose([clock(0.33, 21, 12.5), clock(0.33, 3, 10)])).toMatchObject({ kind: "choose", sameLane: true, clocks: [{ total: 10 }, { total: 12.5 }] });
   });
   it("times the chosen climber", () => {
-    const climber = { x: 0.1, y: 0.4, width: 0.4, height: 0.4 };
-    expect(choose([clock(0.75, 5, 9.1), clock(0.3, 5, 10.4)], { climber })).toMatchObject({ kind: "accept", clock: { total: 10.4 } });
+    expect(choose([clock(0.75, 5, 9.1), clock(0.3, 5, 10.4)], { climber: leftClimber })).toMatchObject({ kind: "accept", clock: { total: 10.4 } });
   });
   it("never gives the chosen climber the other lane's time", () => {
-    const climber = { x: 0.6, y: 0.4, width: 0.3, height: 0.4 };
-    expect(choose([clock(0.33, 9.4, 12.24)], { climber }).kind).toBe("none");
+    expect(choose([clock(0.33, 9.4, 12.24)], { climber: rightClimber }).kind).toBe("none");
+    // Neighbouring lamp in reach, but the climber's own lamp never showed a finish.
+    const unfinished = [{ id: "lane:right", region: clock(0.75, 5, 9).region, start: { time: 5, previousTime: 4.97 } }];
+    expect(chooseLaneClock({ clocks: [clock(0.62, 5, 10)], unfinished, reason: null }, { climber: rightClimber }).kind).toBe("none");
   });
-  it("reports repeat climbs on one lane without asking for a climber", () => {
-    expect(choose([clock(0.33, 5, 10), clock(0.33, 40, 11)])).toMatchObject({ kind: "accept", otherClimbs: 1 });
+  it("matches the climb the user already marked, or says none does", () => {
+    const climbs = [clock(0.33, 3, 10), clock(0.33, 21, 12.5)];
+    expect(choose(climbs, { ownStart: 21.4 })).toMatchObject({ kind: "accept", clock: { total: 12.5 } });
+    expect(choose(climbs, { ownFinish: 12.2 })).toMatchObject({ kind: "accept", clock: { total: 10 } });
+    expect(choose(climbs, { ownStart: 3, ownFinish: 25 }).kind).toBe("none");
   });
-  it("stops when an entered official total disagrees", () => {
-    expect(choose([clock(0.33, 9.4, 12.24)], { officialTotalSeconds: 10 }).kind).toBe("none");
-    expect(choose([clock(0.33, 9.4, 12.24)], { officialTotalSeconds: 12.2 }).kind).toBe("accept");
+  it("uses an official total to pick the climb, and says so when nothing agrees", () => {
+    expect(choose([clock(0.33, 3, 10), clock(0.33, 21, 12.5)], { officialTotalSeconds: 12.45 })).toMatchObject({ kind: "accept", clock: { total: 12.5 } });
+    expect(choose([clock(0.33, 9.4, 12.24)], { officialTotalSeconds: 10 })).toMatchObject({ kind: "disagrees", reason: expect.stringContaining("12.24 s, but you entered an official time of 10.00 s") });
   });
 });
 

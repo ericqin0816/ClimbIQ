@@ -16,7 +16,8 @@ import { MobileWorkflow, NextStepCard } from "./components/MobileWorkflow";
 import { StartBodyRegionEditor } from "./components/StartBodyRegionEditor";
 import RecordingGuide from "./components/RecordingGuide";
 import SavedAttemptsPanel from "./components/SavedAttemptsPanel";
-import AnalysisActivity, { AnalysisWall } from "./components/AnalysisActivity";
+import AnalysisActivity, { AnalysisWall, TrackingProgress } from "./components/AnalysisActivity";
+import LanePicker from "./components/LanePicker";
 import TimerDigits from "./components/TimerDigits";
 import WallReadout from "./components/WallReadout";
 import VideoAttachmentChoice from "./components/VideoAttachmentChoice";
@@ -61,7 +62,8 @@ import type { Hold10SecondPassResult } from "./lib/hold10SecondPass";
 import type { Hold10TargetResolution } from "./lib/holdTarget";
 import { resolveHold10Target } from "./lib/holdTarget";
 import { analyzePoseVideo, PoseAnalysisCancelledError } from "./lib/poseAnalysis";
-import { chooseLaneClock, laneClockDetection, type LaneClockChoice } from "./lib/laneClock/chooseLaneClock";
+import { chooseLaneClock, laneClockDetection, OWN_TIMES_DISAGREE, type LaneChoice, type LaneClockDecision } from "./lib/laneClock/chooseLaneClock";
+import type { LaneClock } from "./lib/laneClock/types";
 import { analyzeRouteSplits } from "./lib/routeSplits";
 import { DEFAULT_ANALYSIS_SESSION_SETTINGS, resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
 import {
@@ -74,7 +76,7 @@ import { assessFinishLaneIdentity, clearAutomaticLaneBiomechanics, clearAutomati
 import { canContinueSuggestedLaneRun, clearAthleteDependentMarkers, hasFreshLaneRunContext, laneRunContextKey } from "./lib/athleteLaneContext";
 import { assessAutomaticStartBodyAudit } from "./lib/startBodyAudit";
 import { deriveAutomaticStartBodyZone, resolveAnalysisBodyZone } from "./lib/startRegion";
-import { applyTimestampAcceptance, clearMarkerTimestamp, sanitizeTimestampSequence } from "./lib/timestampIntegrity";
+import { applyTimestampAcceptance, clearMarkerTimestamp, isUserMarker, restoreUserMarkers, sanitizeTimestampSequence } from "./lib/timestampIntegrity";
 import { finishPrecisionNote, timingConfidence } from "./lib/timingEvidence";
 import { captureFrame, captureVideoPixels, clamp, hasUsableVideoMetadata, roundTime, sampleFrameAt, sampleZoneOpponentColor, seekTo, seekToFrameObservation } from "./lib/videoFrameSampler";
 import { getVideoUiState } from "./lib/videoUiState";
@@ -188,7 +190,7 @@ interface PendingAutomaticAnalysisContext {
 
 interface AutomaticFinishOutcome {
   rawTime: number;
-  zone: NormalizedZone;
+  zone?: NormalizedZone;
   calibration: StartLightCalibration;
   confidence: Confidence;
   accepted: boolean;
@@ -270,6 +272,10 @@ function App() {
 
   const [startSearchStart, setStartSearchStart] = useState(0);
   const [startSearchEnd, setStartSearchEnd] = useState(12);
+  // The default window only limits the older search. One the user set applies everywhere.
+  const startWindowChosenRef = useRef(false);
+  const [laneChoice, setLaneChoice] = useState<(LaneChoice & { frames: number }) | null>(null);
+  const [laneConcern, setLaneConcern] = useState<string | null>(null);
   const [startSensitivity, setStartSensitivity] = useState<Sensitivity>("medium");
   const [startLightVisibility, setStartLightVisibility] = useState<"clear" | "blocked">("clear");
   const [startDetectionProfile, setStartDetectionProfile] = useState<StartDetectionProfile>("auto");
@@ -290,6 +296,8 @@ function App() {
   const [movementRunning, setMovementRunning] = useState(false);
   const [movementPreviewFrames, setMovementPreviewFrames] = useState<Record<string, CandidatePreviewFrames>>({});
   const [movementPreviewRunning, setMovementPreviewRunning] = useState(false);
+  const [reviewToolsOpen, setReviewToolsOpen] = useState(false);
+  const previewedMovementRef = useRef<FirstMovementDetectionResult | null>(null);
 
   const [officialTotalTime, setOfficialTotalTime] = useState("");
   const [finishResult, setFinishResult] = useState<StartSignalDetectionResult | null>(null);
@@ -403,6 +411,10 @@ function App() {
       return;
     }
 
+    // Eighteen seeks can hold a large video for many seconds, so they wait until
+    // the review tools that show them are open and nothing else needs the player.
+    if (!reviewToolsOpen || autoAnalysisRunning || previewedMovementRef.current === movementResult) return;
+
     let cancelled = false;
     setMovementPreviewFrames({});
     setMovementPreviewRunning(true);
@@ -420,6 +432,7 @@ function App() {
             setMovementPreviewFrames({ ...previews });
           }
         }
+        if (!cancelled) previewedMovementRef.current = movementResult;
       },
       "Movement candidate previews ready. Video restored to previous position.",
     )
@@ -436,8 +449,9 @@ function App() {
 
     return () => {
       cancelled = true;
+      setMovementPreviewRunning(false);
     };
-  }, [metadata?.metadataLoaded, movementResult]);
+  }, [autoAnalysisRunning, metadata?.metadataLoaded, movementResult, reviewToolsOpen]);
 
   const startSignalRaw = useMemo(() => {
     return getTimestamp(timestamps, "startSignal").rawTime;
@@ -649,6 +663,9 @@ function App() {
     setMovementPreviewRunning(false);
     setStartSearchStart(0);
     setStartSearchEnd(12);
+    startWindowChosenRef.current = false;
+    setLaneChoice(null);
+    setLaneConcern(null);
     setStartSignalOffset(0);
     setFirstMovementOffset(0);
     setStartLightVisibility("clear");
@@ -1677,16 +1694,34 @@ function App() {
     try {
       await runWithVideoRestore(
         video,
-        () => detectAndMaybeAcceptFinish(
-          video,
-          startSignalRaw,
-          zones.startLight,
-          startLightCalibration,
-          "Accepted by automatic finish detection.",
-          undefined,
-          setFinishStatus,
-          automaticLaneCandidatesRef.current,
-        ),
+        async () => {
+          const measured = await measureLaneClock(video, { start: startSignalRaw }, undefined, setFinishStatus);
+          const lane = measured?.decision;
+          if (measured && lane?.kind === "accept") {
+            const finish = laneClockDetection(lane.clock, "finish", measured.frames);
+            setFinishResult(finish);
+            acceptTimestamp("finishPad", finish.rawTime!, "Finish light detection", finish.confidence, {
+              detectedRawTime: finish.rawTime, note: finish.reason, observationIntervalSeconds: finish.observationIntervalSeconds,
+            });
+            setFinishStatus(`Finish light at ${finish.rawTime!.toFixed(3)}s.`);
+            return;
+          }
+          if (lane?.kind === "choose" || lane?.kind === "disagrees") {
+            if (lane.kind === "choose") setLaneChoice({ ...lane, frames: measured!.frames });
+            setFinishStatus(lane.reason);
+            return;
+          }
+          await detectAndMaybeAcceptFinish(
+            video,
+            startSignalRaw,
+            zones.startLight,
+            startLightCalibration,
+            "Accepted by automatic finish detection.",
+            undefined,
+            setFinishStatus,
+            automaticLaneCandidatesRef.current,
+          );
+        },
         "Automatic finish detection complete. Video restored to previous position.",
         "finish detection",
       );
@@ -2053,42 +2088,44 @@ function App() {
   }
 
   /**
-   * Read the whole climb from the lane's own light. Returns null when the wall
-   * has no usable light, so the older cue-by-cue search can still try.
+   * Read the whole climb from the lane's own light. Returns null when frames
+   * could not be read, so the older cue-by-cue search can still try.
    */
-  async function measureLaneClock(signal: AbortSignal): Promise<{ choice: LaneClockChoice; frames: number } | null> {
+  async function measureLaneClock(video: HTMLVideoElement, own: { start?: number; finish?: number }, signal?: AbortSignal, onStatus = setAutoAnalysisStatus as (message: string) => void):
+    Promise<{ decision: LaneClockDecision; frames: number } | null> {
     const file = videoFileRef.current;
     // ?timing=cues forces the older search, to test or compare it on a wall that has lights.
     if (!file || new URLSearchParams(location.search).get("timing") === "cues") return null;
-    const climber = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
-    // The default window exists for the older search, which is too slow to read a
-    // whole recording. Every frame is read here, so only a chosen window applies.
-    const defaultWindow = startSearchStart === DEFAULT_ANALYSIS_SESSION_SETTINGS.startSearchStart &&
-      startSearchEnd === DEFAULT_ANALYSIS_SESSION_SETTINGS.startSearchEnd;
-    const official = Number(officialTotalTime);
+    const body = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+    const climber = body && { x: body.x1, y: body.y1, width: body.x2 - body.x1, height: body.y2 - body.y1 };
+    const startWindow = startWindowChosenRef.current
+      ? { start: startSearchStart, end: startSearchEnd > startSearchStart ? startSearchEnd : video.duration } : undefined;
     try {
       const { analyzeLaneClock } = await import("./lib/laneClock/analyzeLaneClock");
       const result = await analyzeLaneClock(file, {
-        signal,
-        ...(defaultWindow ? {} : { startWindow: { start: startSearchStart, end: startSearchEnd } }),
-        ...(climber ? { climber: { x: climber.x1, y: climber.y1, width: climber.x2 - climber.x1, height: climber.y2 - climber.y1 } } : {}),
-        onProgress: (stage, fraction) => setAutoAnalysisStatus(stage === "fit"
+        signal, startWindow, climber,
+        onProgress: (stage, fraction) => onStatus(stage === "fit"
           ? "Matching the lane lights to your climb…"
           : `Reading every frame for the lane lights: ${Math.round(fraction * 100)}/100…`),
       });
       return {
-        choice: chooseLaneClock(result, { officialTotalSeconds: official > 0 ? official : undefined,
-          climber: climber && { x: climber.x1, y: climber.y1, width: climber.x2 - climber.x1, height: climber.y2 - climber.y1 } }),
+        decision: chooseLaneClock(result, { climber, officialTotalSeconds: Number(officialTotalTime) || undefined,
+          ownStart: own.start === undefined ? undefined : own.start - startSignalOffset, ownFinish: own.finish }),
         frames: result.frameCount,
       };
     } catch (error) {
-      if (signal.aborted) throw new PoseAnalysisCancelledError();
+      if (signal?.aborted) throw new PoseAnalysisCancelledError();
       console.warn("Lane clock unavailable; using the cue search instead", error);
       return null;
     }
   }
 
-  async function runAutomaticAnalysis() {
+  /** The user said which climb is theirs, so this one replaces whatever was there. */
+  function takeLaneChoice(clock: LaneClock) {
+    if (laneChoice && !videoAnalysisRunning) void runAutomaticAnalysis({ clock, frames: laneChoice.frames });
+  }
+
+  async function runAutomaticAnalysis(picked?: { clock: LaneClock; frames: number }) {
     const video = videoRef.current;
     if (!video || !metadata?.metadataLoaded) {
       setAutoAnalysisStatus("Load a video and wait for its metadata first.");
@@ -2121,6 +2158,7 @@ function App() {
       setFinishResult(finishResult);
       setFinishStatus(finishStatus);
       setStartEvidenceStatus(startEvidenceStatus);
+      setLaneConcern(laneConcern);
       setHold10SecondPass(hold10SecondPass);
       setSecondPassStatus(secondPassStatus);
       setTimestampReview(timestampReview);
@@ -2128,8 +2166,16 @@ function App() {
       automaticLaneCandidatesRef.current = previousLaneCandidates;
       automaticLaneRunContextRef.current = previousLaneRunContext;
     };
+    // Times the user set or checked survive a rerun, unless they just picked another climb.
+    const ownTime = (id: TimestampMarker["id"]) => {
+      const marker = getTimestamp(timestamps, id);
+      return !picked && isUserMarker(marker) ? marker.rawTime : undefined;
+    };
+    const ownStart = ownTime("startSignal"), ownFinish = ownTime("finishPad");
     let startReplacementCommitted = false;
     closeTimestampReview();
+    setLaneChoice(null);
+    setLaneConcern(null);
     const abortController = new AbortController();
     analysisRuns.automatic = abortController;
     setAutoAnalysisRunning(true);
@@ -2150,44 +2196,66 @@ function App() {
       await runWithVideoRestore(
         video,
         async () => {
-          const measured = await measureLaneClock(abortController.signal);
+          const measured = picked ? { decision: { kind: "accept" as const, clock: picked.clock }, frames: picked.frames }
+            : await measureLaneClock(video, { start: ownStart, finish: ownFinish }, abortController.signal);
           if (abortController.signal.aborted) throw new PoseAnalysisCancelledError();
-          const sharedStart = measured?.choice.kind === "choose-climber" ? measured.choice.sharedStart : null;
-          if (measured && (measured.choice.kind === "accept" || sharedStart)) {
-            const { choice, frames } = measured;
-            const clock = choice.kind === "accept" ? choice.clock : (choice as Extract<LaneClockChoice, { kind: "choose-climber" }>).clocks[0];
+          const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+          const lane = measured?.decision;
+          if (lane?.kind === "choose" || lane?.kind === "disagrees") {
+            // Only the user can settle this, so nothing is replaced until they do.
+            restorePreviousAnalysis();
+            if (lane.kind === "choose") setLaneChoice({ ...lane, frames: measured!.frames });
+            setAutoAnalysisStatus(`${lane.reason}${hadPreviousAnalysis ? " Your previous analysis was kept." : ""}`);
+            return;
+          }
+          if (measured && lane?.kind === "accept") {
+            const { clock } = lane, { frames } = measured;
             const start = laneClockDetection(clock, "start", frames), finish = laneClockDetection(clock, "finish", frames);
-            const acceptedStart = Math.max(0, roundTime(start.rawTime! + startSignalOffset));
+            const acceptedStart = ownStart ?? Math.max(0, roundTime(start.rawTime! + startSignalOffset));
+            const finishRawTime = ownFinish ?? finish.rawTime!;
             const lightZone: NormalizedZone = { ...start.debug.normalizedZone!, id: "startLight" };
             startReplacementCommitted = true;
             setAnalysisBuild(APP_BUILD);
-            acceptTimestamp("startSignal", acceptedStart, "Start light detection", start.confidence, {
+            if (picked) setTimestamps(current => clearMarkerTimestamp(current, "startSignal"));
+            if (ownStart === undefined) acceptTimestamp("startSignal", acceptedStart, "Start light detection", start.confidence, {
               detectedRawTime: start.rawTime, offsetApplied: startSignalOffset, note: start.reason,
               observationIntervalSeconds: start.observationIntervalSeconds,
             });
             setStartResult(start);
             setStartEvidenceStatus(start.reason);
-            if (choice.kind !== "accept") {
-              // Both lanes share this start, but only the user knows which finish is theirs.
-              const reason = (choice as Extract<LaneClockChoice, { kind: "choose-climber" }>).reason;
-              setFinishResult({ ...finish, detected: false, rawTime: undefined, confidence: "None", reason: FINISH_LANE_SELECTION_REQUIRED });
-              setFinishStatus(reason);
-              setAutoAnalysisStatus(`${reason} Choose yours to finish the timing.`);
-              return;
-            }
+            if (clock.confidence !== "High") setLaneConcern(clock.concerns[0] ?? null);
+            // A calibration belongs to the light it was sampled from.
             setZones(current => ({ ...current, startLight: lightZone }));
+            setStartLightCalibration({});
+            setStartDetectionProfile("auto");
             setFinishResult(finish);
-            acceptTimestamp("finishPad", finish.rawTime!, "Finish light detection", finish.confidence, {
+            if (ownFinish === undefined) acceptTimestamp("finishPad", finishRawTime, "Finish light detection", finish.confidence, {
               detectedRawTime: finish.rawTime, note: finish.reason, observationIntervalSeconds: finish.observationIntervalSeconds,
             });
-            setFinishStatus(`Finish light at ${finish.rawTime!.toFixed(3)}s.${choice.otherClimbs ? ` This video also shows ${choice.otherClimbs} other climb${choice.otherClimbs === 1 ? "" : "s"} on this lane. Set a start window in Review tools to time a different one.` : ""}`);
-            const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+            setFinishStatus(ownFinish === undefined ? `Finish light at ${finishRawTime.toFixed(3)}s.`
+              : `Kept your finish at ${ownFinish.toFixed(3)}s. The lane light changed at ${finish.rawTime!.toFixed(3)}s.`);
             await continueAutomaticAnalysisAfterStart(video, acceptedStart,
               { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, lightZone), analysisLightZone: lightZone },
               "Automatically accepted.", abortController.signal, undefined,
-              { rawTime: finish.rawTime!, zone: lightZone, calibration: {}, confidence: finish.confidence, accepted: true });
+              { rawTime: finishRawTime, zone: lightZone, calibration: {}, confidence: finish.confidence, accepted: true });
             return;
           }
+          const keptFinish = (start: number): AutomaticFinishOutcome | undefined => ownFinish !== undefined && ownFinish > start + 0.001
+            ? { rawTime: ownFinish, zone: zones.finishLight ?? zones.startLight, calibration: startLightCalibration, confidence: "Medium", accepted: true }
+            : undefined;
+          if (lane?.kind === "none" && lane.reason === OWN_TIMES_DISAGREE) setLaneConcern(OWN_TIMES_DISAGREE);
+          if (ownStart !== undefined) {
+            // No lane light agrees, but the user already knows when the climb started.
+            startReplacementCommitted = true;
+            setAnalysisBuild(APP_BUILD);
+            await continueAutomaticAnalysisAfterStart(video, ownStart,
+              { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight),
+                analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
+              "Automatically detected from your own start.", abortController.signal, undefined, keptFinish(ownStart));
+            return;
+          }
+          const laneNote = lane?.kind === "none" ? ` Lane light: ${lane.reason}` : "";
+          if (lane) setAutoAnalysisStatus("No clear lane light. Looking for the start another way…");
           const {
             decision,
             automaticStart,
@@ -2203,10 +2271,10 @@ function App() {
             abortController.signal,
             setAutoAnalysisStatus,
           );
-          setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+          setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
           if (!decision.found || decision.rawTime === undefined || !automaticStart) {
             restorePreviousAnalysis();
-            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
             setStartReviewNeeded(true);
             setAutoAnalysisStatus(`Start could not be confirmed. Review the video, then open the marker editor to set the exact frame.${hadPreviousAnalysis ? " Your previous analysis was kept." : ""}`);
             return;
@@ -2216,7 +2284,7 @@ function App() {
             restorePreviousAnalysis();
             closeTimestampReview();
             setStartResult(automaticStart);
-            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
             pendingAutomaticContextRef.current = {
               analysisScope: requestedScope,
               analysisBodyZone,
@@ -2250,13 +2318,13 @@ function App() {
           // Motion still validates Start in both scopes. Publishing this result
           // also schedules preview seeks, so only the full workflow publishes it.
           if (requestedScope === "full") setMovementResult(preflightMovement);
-          setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}`);
+          setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}${laneNote}`);
           if (!startAudit.safeToAutoAccept) {
             restorePreviousAnalysis();
             closeTimestampReview();
             setStartResult({ ...automaticStart, debug: { ...automaticStart.debug, sceneContinuity: startAudit.scene, startBodyAudit: startAudit.bodyAudit } });
             if (!hadPreviousAnalysis && requestedScope === "full") setMovementResult(preflightMovement);
-            setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}${laneNote}`);
             pendingAutomaticContextRef.current = {
               analysisScope: requestedScope,
               analysisBodyZone,
@@ -2296,6 +2364,7 @@ function App() {
             "Automatically accepted by Quick Analyze.",
             abortController.signal,
             preflightMovement,
+            keptFinish(acceptedStart),
           );
         },
         "Quick Analyze finished. Video restored to its previous position.",
@@ -2414,7 +2483,7 @@ function App() {
       ? zones.startBody
       : undefined;
     const analysisBodyZone = trustedBodyZone ??
-      (automaticFinish ? deriveAutomaticStartBodyZone(automaticFinish.zone) : context.analysisBodyZone);
+      (automaticFinish?.zone ? deriveAutomaticStartBodyZone(automaticFinish.zone) : context.analysisBodyZone);
     // Persist the winning automatic lane so the result overlay and COM panel
     // use the same identity region. Automatic zones remain replaceable on the
     // next run; a genuinely user-drawn Start Body Zone stays authoritative.
@@ -2855,8 +2924,12 @@ function App() {
       : Math.max(0, roundTime(reviewedRawTime));
     const pendingContext = pendingAutomaticContextRef.current;
     const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+    // The suggestion usually falls partway through a frame. Accepting the frame that
+    // was on screen at that moment is agreeing with it, not choosing another start.
+    const agreedWithSuggestion = reviewedRawTime !== undefined && reviewedRawTime <= originalSuggestedStart &&
+      originalSuggestedStart - reviewedRawTime < Math.min(0.05, observationIntervalSeconds ?? 0);
     const canContinue = canContinueSuggestedLaneRun(pendingContext?.laneEvidenceRunKey ?? null,
-      originalSuggestedStart, reviewedRawTime, { source: video?.src ?? "", trustedBodyZone });
+      originalSuggestedStart, agreedWithSuggestion ? originalSuggestedStart : reviewedRawTime, { source: video?.src ?? "", trustedBodyZone });
     acceptTimestamp("startSignal", acceptedStart, source, confidence, {
       detectedRawTime: suggestedStartRawTime,
       offsetApplied: roundTime(acceptedStart - suggestedStartRawTime),
@@ -2924,7 +2997,11 @@ function App() {
       setRouteAlignment(null);
       setBiomechanics((current) => current.result ? { ...current, result: undefined } : current);
     }
+    const byUser = acceptanceMetadata?.frameReviewed || source === "Manual" || source === "Official total time";
+    // Quick Analyze fills in what is missing; it never replaces the user's own markers.
+    const keepUserMarkers = !byUser && analysisRuns.automatic !== null;
     setTimestamps((current) => {
+      if (keepUserMarkers && isUserMarker(current.find(marker => marker.id === id))) return current;
       const result = applyTimestampAcceptance(current, {
         id,
         rawTime,
@@ -2937,7 +3014,7 @@ function App() {
         acceptanceMode: acceptanceMetadata?.frameReviewed ? "frame-review" : source === "Manual" || source === "Official total time" ? "manual-entry" : "automatic",
         observationIntervalSeconds: acceptanceMetadata?.observationIntervalSeconds,
       });
-      return result.timestamps;
+      return keepUserMarkers && id === "startSignal" ? restoreUserMarkers(result.timestamps, current, metadata?.duration) : result.timestamps;
     });
   }
 
@@ -3108,6 +3185,7 @@ function App() {
   }
 
   function handleStartSearchWindowChange(boundary: "start" | "end", value: number) {
+    startWindowChosenRef.current = true;
     if (boundary === "start") {
       setStartSearchStart(value);
     } else {
@@ -3371,6 +3449,10 @@ function App() {
     const safeSettings = sanitizeAnalysisSessionSettings(session.settings);
     setStartSearchStart(safeSettings.startSearchStart);
     setStartSearchEnd(safeSettings.startSearchEnd);
+    startWindowChosenRef.current = safeSettings.startSearchStart > 0 || safeSettings.startSearchEnd !== 12 &&
+      Math.abs(safeSettings.startSearchEnd - (safeVideoMetadata?.duration ?? safeSettings.startSearchEnd)) > 0.01;
+    setLaneChoice(null);
+    setLaneConcern(null);
     setStartSensitivity(safeSettings.startSensitivity);
     setStartLightVisibility(safeSettings.startLightVisibility);
     setStartDetectionProfile(safeSettings.startDetectionProfile);
@@ -3683,10 +3765,17 @@ function App() {
     timestamps, zones.startBody, biomechanics.result?.createdAt, biomechanics.calibration, biomechanics.settings,
   ]);
 
+  // The time is shown the moment this run accepts it, while body tracking carries on.
+  const tracking = autoAnalysisRunning && calculatedClimbTime !== null && finishResult?.detected === true &&
+    Math.abs((finishResult.rawTime ?? Number.NaN) - acceptedFinish.rawTime!) < 0.002;
+
+  const timingConcern = laneConcern === OWN_TIMES_DISAGREE ? laneConcern : laneConcern && !isUserMarker(acceptedStart) && !isUserMarker(acceptedFinish) ? laneConcern : null;
+
   return (
     <main className="app-shell mobile-workflow-enabled" id="top" data-app-version={APP_VERSION}
       data-analysis-running={autoAnalysisRunning} data-analysis-scope={activeAnalysisScope}
-      data-light={autoAnalysisRunning ? "scan" : calculatedClimbTime !== null ? "done" : startSignalRaw !== null ? "run" : "go"}
+      data-tracking={tracking || undefined}
+      data-light={autoAnalysisRunning && !tracking ? "scan" : calculatedClimbTime !== null ? "done" : startSignalRaw !== null ? "run" : "go"}
       data-session-storage-state={librarySaving ? "saving" : libraryError ? "error" : libraryReady ? "ready" : "loading"}>
       <a className="skip-link" href="#upload">Skip to the timer</a>
       <div className="lane-light" aria-hidden="true" />
@@ -3719,14 +3808,22 @@ function App() {
 
         <div className="board-clock">
           {hasOpenAttempt ? <section id="results" className="run-summary" aria-live="polite">
-            <div className="summary-primary-metric">
+            {laneChoice && !videoAnalysisRunning ? <LanePicker choice={laneChoice} onChoose={takeLaneChoice}
+              keptTime={calculatedClimbTime ?? undefined} onKeep={() => setLaneChoice(null)} /> : <div className="summary-primary-metric">
               <h2>{sessionName || "Climb time"}</h2>
               <TimerDigits value={calculatedClimbTime === null ? "0.000" : calculatedClimbTime.toFixed(3)}
-                tone={calculatedClimbTime === null ? "idle" : timingConfidence(acceptedStart, acceptedFinish) === "Low" ? "unsure" : "solid"} />
+                tone={calculatedClimbTime === null || (autoAnalysisRunning && !tracking) ? "idle" : timingConfidence(acceptedStart, acceptedFinish) === "Low" ? "unsure" : "solid"} />
               <strong className="visually-hidden">{calculatedClimbTime === null ? "—" : calculatedClimbTime.toFixed(3)}<small>{calculatedClimbTime === null ? "" : "s"}</small></strong>
-            </div>
-            {calculatedClimbTime !== null && <div className={`clock-notes confidence-${timingConfidence(acceptedStart, acceptedFinish).toLowerCase()}`}>
-              <p className="clock-confidence">{timingConfidence(acceptedStart, acceptedFinish)} confidence{timingConfidence(acceptedStart, acceptedFinish) === "High" ? "" : ". Check the start and finish frames."}</p>
+            </div>}
+            {calculatedClimbTime !== null && (!laneChoice || videoAnalysisRunning) && <div className={`clock-notes confidence-${timingConfidence(acceptedStart, acceptedFinish).toLowerCase()}`}>
+              <p className="clock-confidence">{autoAnalysisRunning && !tracking ? "Your last time. Reading the video again."
+                : `${timingConfidence(acceptedStart, acceptedFinish)} confidence${timingConfidence(acceptedStart, acceptedFinish) === "High" || timingConcern ? "" : ". Check the start and finish frames."}`}</p>
+              {timingConcern && !(autoAnalysisRunning && !tracking) && <div className="clock-concern">
+                <p>{timingConcern}</p>
+                {hasLoadedVideo && ([["Start", acceptedStart.rawTime], ["Finish", acceptedFinish.rawTime]] as const).map(([label, rawTime]) => rawTime !== null &&
+                  <button key={label} type="button" className="quiet" disabled={videoAnalysisRunning}
+                    onClick={() => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); }}>See the {label.toLowerCase()}</button>)}
+              </div>}
               <p className="timing-precision-note">{finishPrecisionNote(acceptedFinish)}</p>
             </div>}
           </section> : <div className="run-summary">
@@ -3864,7 +3961,7 @@ function App() {
         </div>
 
         <div className="board-wall">
-          {autoAnalysisRunning ? <AnalysisWall status={autoAnalysisStatus} timingOnly={activeAnalysisScope === "timing-only"} />
+          {autoAnalysisRunning && !tracking ? <AnalysisWall status={autoAnalysisStatus} />
             : <WallReadout canShow={hasLoadedVideo && !videoAnalysisRunning}
               onShow={rawTime => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); }}
               phases={hold10PhaseSplits.available ? {
@@ -3875,7 +3972,7 @@ function App() {
                 { id: "finish", label: "Finish", climbTime: calculatedClimbTime, rawTime: acceptedFinish.rawTime,
                   unsure: calculatedClimbTime !== null && timingConfidence(acceptedStart, acceptedFinish) === "Low" },
                 { id: "hold10", label: "Hold 10", climbTime: acceptedHold10.climbTime, rawTime: acceptedHold10.rawTime,
-                  action: hasLoadedVideo && calculatedClimbTime !== null && acceptedHold10.rawTime === null
+                  action: hasLoadedVideo && !autoAnalysisRunning && calculatedClimbTime !== null && acceptedHold10.rawTime === null
                     ? <button type="button" disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualHold10Review}>Review Hold 10 contact</button> : undefined },
                 { id: "move", label: "First move", climbTime: acceptedReactionTime, rawTime: acceptedMovementRawTime },
                 { id: "start", label: "Start", climbTime: startSignalRaw === null ? null : 0, rawTime: startSignalRaw },
@@ -3883,8 +3980,8 @@ function App() {
         </div>
 
         <div className="board-next">
-          {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && <NextStepCard
-            stage={!hasSelectedVideo ? "results" : !hasLoadedVideo ? "loading" : climberSetupRunning ? "preparing-climber" : videoTaskRunning ? "analyzing" : suggestedStartRawTime !== null || startReviewNeeded ? "review-start" : opposingFinishLanes ? "select-climber" : calculatedClimbTime !== null ? "results" : startSignalRaw !== null ? "review-finish" : "ready"}
+          {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && (!laneChoice || videoAnalysisRunning) && <NextStepCard
+            stage={!hasSelectedVideo ? "results" : !hasLoadedVideo ? "loading" : climberSetupRunning ? "preparing-climber" : tracking ? "tracking" : videoTaskRunning && (autoAnalysisRunning || calculatedClimbTime === null) ? "analyzing" : suggestedStartRawTime !== null || startReviewNeeded ? "review-start" : opposingFinishLanes ? "select-climber" : calculatedClimbTime !== null ? "results" : startSignalRaw !== null ? "review-finish" : "ready"}
             status={nextStepStatus && nextStepStatus !== autoAnalysisStatus ? nextStepStatus : undefined}
             suggestedStart={suggestedStartRawTime ?? undefined}
             saved={openAttemptSaved} canCompare={canCompareSaved}
@@ -3897,8 +3994,9 @@ function App() {
           onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => { void acceptSuggestedStart(rawTime, frameTimeNote, observationIntervalSeconds); },
         }) : startReviewNeeded ? openManualStartReview : startSignalRaw !== null ? openGuidedFinishReview : undefined}
           />}
-          {hasOpenAttempt && <div className={`quick-analysis-box${hasLoadedVideo && startSignalRaw === null && suggestedStartRawTime === null && !startReviewNeeded ? " is-primary" : ""}`}>
-            {autoAnalysisStatus && <p className="status-message" aria-live="polite">{autoAnalysisStatus}</p>}
+          {hasOpenAttempt && <div className={`quick-analysis-box${hasLoadedVideo && startSignalRaw === null && suggestedStartRawTime === null && !startReviewNeeded && !laneChoice ? " is-primary" : ""}`}>
+            {autoAnalysisStatus && !(laneChoice && autoAnalysisStatus.startsWith(laneChoice.reason)) && <p className="status-message" aria-live="polite">{autoAnalysisStatus}</p>}
+            {tracking && <TrackingProgress status={autoAnalysisStatus} />}
             {startEvidenceStatus && <details className="start-evidence"><summary>How the start was found</summary><p className="evidence-message">{startEvidenceStatus}</p></details>}
             <div className="analyze-row">
               <label className="analysis-scope"><span>Analysis</span>
@@ -3910,7 +4008,7 @@ function App() {
               </label>
               <button
                 className="primary analyze-button"
-                onClick={runAutomaticAnalysis}
+                onClick={() => void runAutomaticAnalysis()}
                 disabled={!hasLoadedVideo || videoAnalysisRunning}
               >
                 {autoAnalysisRunning ? "Analyzing climb…" : hasLoadedVideo ? analysisScope === "timing-only" ? "Find start & finish" : "Run full analysis" : hasSelectedVideo ? "Loading video…" : "Add a video to analyze"}
@@ -3920,8 +4018,8 @@ function App() {
               {autoAnalysisRunning && <button onClick={() => analysisRuns.automatic?.abort()}>Cancel</button>}
               {hasLoadedVideo && <button className="quiet" disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualStartReview}>Review timing manually</button>}
             </div>
-            {displayedStartSearchWindow && startSignalRaw === null && metadata && metadata.duration > displayedStartSearchWindow.end + .5 && (
-              <p className="muted">Looks for the start between {displayedStartSearchWindow.start.toFixed(1)} and {displayedStartSearchWindow.end.toFixed(1)}s. If yours is later, change it in Review &amp; advanced tools.</p>
+            {!autoAnalysisRunning && startReviewNeeded && displayedStartSearchWindow && startSignalRaw === null && metadata && metadata.duration > displayedStartSearchWindow.end + .5 && (
+              <p className="muted">ClimbIQ searched for a start between {displayedStartSearchWindow.start.toFixed(1)} and {displayedStartSearchWindow.end.toFixed(1)}s. If yours is later, change that in Review &amp; advanced tools.</p>
             )}
           </div>}
           {(!hasOpenAttempt || practiceIdForLineage(attemptLineageId)) && <PracticeWalkthrough
@@ -4270,7 +4368,7 @@ function App() {
           </details>
         </Card>
 
-        <details className="advanced-workspace" id="review-tools">
+        <details className="advanced-workspace" id="review-tools" onToggle={event => { if (event.target === event.currentTarget) setReviewToolsOpen(event.currentTarget.open); }}>
           <summary>
             <span><strong>Review & advanced tools</strong><small>Lane, light and timing settings for when the automatic result needs help.</small></span>
           </summary>
@@ -4365,7 +4463,7 @@ function App() {
 
         <Card id="timing" title="Start timing">
           <p className="muted">
-            ClimbIQ looks for the start near the beginning of the video. If yours comes later, change the window below.
+            With a clear lane light, ClimbIQ reads the whole video. Without one, it looks for the start inside the window below. Change the window to time a different climb.
           </p>
           <details className="help-details">
             <summary>Manual timing settings</summary>
@@ -4664,7 +4762,7 @@ function App() {
           <div className="button-row">
             <button
               className="primary"
-              disabled={videoAnalysisRunning || startSignalRaw === null || !zones.startLight || !calibrationReady}
+              disabled={videoAnalysisRunning || startSignalRaw === null}
               onClick={runAutomaticFinishDetection}
             >
               {finishRunning ? "Finding finish…" : "Find finish automatically"}
@@ -4827,7 +4925,7 @@ function App() {
 
       <footer className="build-identity" data-build-identity={APP_BUILD.commitSha ?? "unknown"}>ClimbIQ {formatBuildIdentity(APP_BUILD)}</footer>
       <MobileWorkflow hasVideo={hasLoadedVideo} hasResults={hasOpenAttempt && calculatedClimbTime !== null} analysisRunning={videoAnalysisRunning} savedCount={savedSessions.length} />
-      <AnalysisActivity active={autoAnalysisRunning} status={autoAnalysisStatus} onCancel={() => analysisRuns.automatic?.abort()} />
+      <AnalysisActivity active={autoAnalysisRunning} time={tracking ? calculatedClimbTime?.toFixed(3) : undefined} status={autoAnalysisStatus} onCancel={() => analysisRuns.automatic?.abort()} />
     </main>
   );
 }

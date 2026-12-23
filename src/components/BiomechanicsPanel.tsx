@@ -583,8 +583,8 @@ export function BiomechanicsPanel({
                 onChange={(event) => updateSetting("sampleFps", Number(event.target.value))}
                 disabled={controlsBlocked}
               >
-                <option value={5}>5 per second, recommended</option>
-                <option value={10}>10 per second, finer timing</option>
+                <option value={5}>5 per second, faster</option>
+                <option value={10}>10 per second, recommended</option>
                 <option value={15}>15 per second, experimental</option>
               </select>
             </label>

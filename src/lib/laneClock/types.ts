@@ -54,6 +54,8 @@ export interface LaneClock {
 export interface LaneClockResult {
   /** Best first. Empty when the recording shows no usable lane light. */
   clocks: LaneClock[];
+  /** Lanes whose light started but never showed a finish. */
+  unfinished?: { id: string; region: LaneRegion; start: LaneTransition }[];
   /** Why there are no clocks, or why the best one is not High. */
   reason: string | null;
 }
