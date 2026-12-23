@@ -108,6 +108,18 @@ Pose samples also retain `decodedFrameRawTime` and `sourceFrameDurationSeconds` 
 
 A rerun that finds no acceptable Start or pauses for review preserves the previous accepted timing, lane calibration, and dependent analysis. Discovered lane changes are committed only when a replacement Start is accepted, automatically or after frame review. Cancelling or failing before that point also preserves the prior analysis, including Finish. After a new Start commits, completed stages remain available and unfinished stages may need another run.
 
+## Lane Clock
+
+Automatic analysis first tries the lane clock. A worker decodes every frame of the local file, averages each one to a small colour grid, and looks for lights that change once, hold for the length of a climb, and change back. The start is the first frame showing the climbing colour; the finish is the first frame showing the return. Each edge is therefore known to about one frame.
+
+- **Several climbs.** Two climbers, or repeat climbs on one lane, are never guessed between. ClimbIQ lists them and commits nothing until you choose. A Start Body Zone you drew, an official total, or a time you already set can settle it without asking.
+- **Your own times.** Running the analysis again keeps every time you set or checked. If the lane light disagrees with them by more than 2 seconds, the light is not used.
+- **Official total.** If the light and an entered official total differ by more than 0.45 seconds, the run stops and shows both. Neither is changed.
+- **Confidence.** High and Medium results are accepted; anything less clear on a Medium result is shown beside the time. Low results are never accepted.
+- **Search window.** The default 0 to 12 second window applies only to the older search. A window you change limits both.
+
+When no usable light is found, the start and finish searches described below run instead. Add `?timing=cues` to the address to use them on any recording.
+
 ## Start Signal Detection
 
 When the standard discovery image lacks a High-confidence refined visual cue,
