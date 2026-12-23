@@ -5,7 +5,9 @@ import { fitLaneClocks } from "./fitLaneClock";
 import type { FrameGrid } from "./types";
 
 type Colour = [number, number, number];
-interface Lamp { x: number; y: number; on: number; off: number; armed?: Colour; running?: Colour; spread?: number }
+interface Lamp { x: number; y: number; on: number; off: number; armed?: Colour; running?: Colour; spread?: number;
+  /** Replaces on and off. */
+  colourAt?: (time: number) => Colour }
 interface Block { colour: Colour; at: (time: number) => { x: number; y: number; width: number; height: number } | null }
 interface Scene {
   seconds: number; fps?: number; times?: number[]; columns?: number; rows?: number; lamps: Lamp[]; blocks?: Block[]; noise?: number;
@@ -40,7 +42,7 @@ function render(scene: Scene): FrameGrid {
   for (let frame = 0; frame < times.length; frame++) {
     const time = times[frame], gain = scene.gain?.(time) ?? [1, 1, 1], away = scene.other?.(time), shift = Math.round(scene.shift?.(time) ?? 0);
     const boxes = (scene.blocks ?? []).map(block => ({ colour: block.colour, box: block.at(time) }));
-    const colours = scene.lamps.map(lamp => time >= lamp.on && time < lamp.off ? lamp.running ?? BLUE : lamp.armed ?? GREEN);
+    const colours = scene.lamps.map(lamp => lamp.colourAt?.(time) ?? (time >= lamp.on && time < lamp.off ? lamp.running ?? BLUE : lamp.armed ?? GREEN));
     for (let cell = 0; cell < cells; cell++) {
       const x = cell % columns, y = Math.floor(cell / columns), from = y * columns + Math.min(columns - 1, Math.max(0, x + shift));
       const covered = boxes.find(({ box }) => box && (x + 0.5) / columns >= box.x && (x + 0.5) / columns < box.x + box.width && (y + 0.5) / rows >= box.y && (y + 0.5) / rows < box.y + box.height);
@@ -163,13 +165,13 @@ describe("fitLaneClocks on synthetic recordings", () => {
   it.each([["only the start", { ...lane, off: 99 }], ["only the finish", { ...lane, on: -1 }]])("refuses a total when the recording holds %s", (_, lamp) => {
     const result = fitLaneClocks(render({ seconds: 17, lamps: [lamp] }));
     expect(result.clocks).toEqual([]);
-    expect(result.reason).toMatch(/not on and then back/);
+    expect(result.reason).toMatch(/not seen starting and finishing/);
   });
 
   it("reads other lamp colours but does not call them certain", () => {
     const red: Lamp = { ...lane, armed: [45, 2, 2], running: [30, 32, -4] }, clock = expectClock(render({ seconds: 17, lamps: [red] }), red.on, red.off);
     expect(clock.confidence).toBe("Medium");
-    expect(clock.concerns.join()).toMatch(/usual green to blue/);
+    expect(clock.concerns.join()).toMatch(/usual green and blue/);
   });
 
   it("does not time a climb across a camera cut", () => {
@@ -193,10 +195,96 @@ describe("fitLaneClocks on synthetic recordings", () => {
   });
 
   it("explains an empty or unusable recording", () => {
-    expect(fitLaneClocks(render({ seconds: 12, lamps: [] }))).toEqual({ clocks: [], reason: "No floor light change is visible in this recording." });
+    expect(fitLaneClocks(render({ seconds: 12, lamps: [] }))).toEqual({ clocks: [], reason: "No lane light change is visible in this video." });
     expect(fitLaneClocks(render({ seconds: 1, lamps: [] })).reason).toMatch(/shorter than/);
     expect(fitLaneClocks({ columns: 48, rows: 86, times: new Float64Array(0), rgb: new Uint8Array(0), source: "seek" }).reason).toMatch(/too few/);
   });
+});
+
+const runs = (climbs: { on: number; off: number }[]) => (time: number) => climbs.some(climb => time >= climb.on && time < climb.off) ? BLUE : GREEN;
+const usable = (grid: FrameGrid, options = {}) => fitLaneClocks(grid, options).clocks.filter(clock => clock.confidence !== "Low");
+
+describe("fitLaneClocks refuses to guess", () => {
+  /** Stands over the whole light, then moves off, uncovering an already changed light. */
+  const over = (colour: Colour, from: number, leaves: number, speed: number): Block => ({ colour, at: time => time < from ? null : { x: 0.05 + Math.max(0, time - leaves) * speed, y: 0.55, width: 0.5, height: 0.45 } });
+
+  it.each([["wall-coloured", [116, 118, 110]], ["khaki", [120, 110, 85]], ["grey", [120, 118, 115]], ["black", [28, 28, 32]], ["skin", [170, 125, 105]]] as [string, Colour][])("when a %s figure hid the start", (_, colour) => {
+    for (const speed of [0.5, 1.2, 3]) {
+      const clocks = usable(render({ seconds: 17, lamps: [lane], blocks: [over(colour, 0, lane.on + 1, speed)] }));
+      expect(clocks.filter(clock => Math.abs(clock.total - (lane.off - lane.on)) > 0.05), `speed ${speed}`).toEqual([]);
+    }
+  });
+
+  it.each([["khaki", [120, 110, 85]], ["grey", [120, 118, 115]]] as [string, Colour][])("when a %s figure walked over the light before the finish", (_, colour) => {
+    const walker: Block = { colour, at: time => time < 11 ? null : { x: Math.min(0.05, -0.5 + (time - 11) * 1.2), y: 0.55, width: 0.5, height: 0.45 } };
+    expect(usable(render({ seconds: 17, lamps: [lane], blocks: [walker] })).filter(clock => Math.abs(clock.total - (lane.off - lane.on)) > 0.05)).toEqual([]);
+  });
+
+  it.each([[[35, 45, 85]], [[45, 75, 165]], [[70, 90, 125]], [[120, 118, 115]]] as [Colour][])("when nobody climbs and someone in %s stands there for a while", colour => {
+    for (const speed of [0.4, 1.5]) {
+      const visitor: Block = { colour, at: time => ({ x: 0.05 - Math.max(0, 4 - time) * speed + Math.max(0, time - 13) * speed, y: 0.4, width: 0.4, height: 0.6 }) };
+      expect(usable(render({ seconds: 17, lamps: [{ ...lane, on: 99, off: 100 }], blocks: [visitor] })), `speed ${speed}`).toEqual([]);
+    }
+  });
+
+  it("still times a climb when part of the light stayed in view", () => {
+    const half: Block = { colour: [120, 110, 85], at: time => ({ x: 0.27 + Math.max(0, time - lane.on - 1), y: 0.55, width: 0.3, height: 0.45 }) };
+    expect(usable(render({ seconds: 17, lamps: [lane], blocks: [half] })).map(clock => clock.total.toFixed(2))).toEqual(["10.00"]);
+  });
+});
+
+describe("fitLaneClocks with several lanes and climbs", () => {
+  const wide = { columns: 96, rows: 54, seconds: 17 }, near = (x: number, off: number): Lamp => ({ x, y: 0.8, spread: 0.04, on: 3.01, off });
+
+  it.each([0.11, 0.18])("keeps lanes %f of the picture apart", apart => {
+    const left = near(0.5 - apart / 2, 13.02), right = near(0.5 + apart / 2, 11.41), result = fitLaneClocks(render({ ...wide, lamps: [left, right] }));
+    expect(result.unfinished).toBeUndefined();
+    expect([...result.clocks].sort((a, b) => a.region.x - b.region.x).map(clock => [clock.total.toFixed(2), clock.confidence])).toEqual([["10.00", "High"], ["8.40", "High"]]);
+  });
+
+  it("reports a lane that started and never finished", () => {
+    const left = near(0.41, 13.02), right = near(0.59, 99), grid = render({ ...wide, lamps: [left, right] }), { clocks, unfinished } = fitLaneClocks(grid);
+    expect(clocks).toHaveLength(1);
+    expect(clocks[0].region.x).toBeLessThan(0.5);
+    expect(unfinished).toHaveLength(1);
+    expect(Math.abs(unfinished![0].region.x + unfinished![0].region.width / 2 - right.x)).toBeLessThan(0.04);
+    expect(unfinished![0].start.time).toBeCloseTo(shown(grid, right.on), 6);
+  });
+
+  it("keeps both lanes of a dead heat", () => {
+    const { clocks } = fitLaneClocks(render({ ...wide, lamps: [near(0.3, 13.02), near(0.7, 13.02)] }));
+    expect(clocks.map(clock => clock.total.toFixed(2))).toEqual(["10.00", "10.00"]);
+  });
+
+  it("finds every climb of a long session, with or without a window", () => {
+    const climbs = Array.from({ length: 16 }, (_, index) => ({ on: index * 22 + 3.01, off: index * 22 + 13.01 + index % 5 * 0.3 }));
+    const running = (offset: number) => runs(climbs.map(climb => ({ on: climb.on + offset, off: climb.off + offset })));
+    const grid = render({ columns: 48, rows: 44, fps: 15, seconds: 16 * 22 + 5, lamps: [{ ...lane, x: 0.25, colourAt: running(0) }, { ...lane, x: 0.75, colourAt: running(4) }] });
+    const { clocks } = fitLaneClocks(grid), left = clocks.filter(clock => clock.region.x < 0.4 && clock.confidence !== "Low");
+    expect(left.map(clock => clock.start.time).sort((a, b) => a - b)).toEqual(climbs.map(climb => shown(grid, climb.on)));
+    expect(clocks.filter(clock => clock.confidence !== "Low")).toHaveLength(32);
+    const last = usable(grid, { startWindow: { start: 15 * 22 + 1, end: 15 * 22 + 5 } });
+    expect(last.map(clock => clock.start.time)).toEqual([shown(grid, climbs[15].on)]);
+  }, 20_000);
+
+  it("asks about slow motion", () => {
+    const grid = render({ seconds: 17, lamps: [lane] }), stretch = (time: number) => time < 5 ? time : time < 10 ? 5 + (time - 5) * 4 : time + 15;
+    const [part] = fitLaneClocks({ ...grid, times: grid.times.map(stretch) }).clocks, [long] = fitLaneClocks(render({ seconds: 30, lamps: [{ ...lane, off: 25.02 }] })).clocks;
+    for (const clock of [part, long]) { expect(clock.confidence).toBe("Medium"); expect(clock.concerns.join()).toMatch(/slow motion/); }
+  });
+
+  it("needs little memory for a long recording, even on a narrow grid", () => {
+    // Five minutes at 30 fps, looped from one climb. Only the engine's own large arrays are counted.
+    const one = render({ columns: 60, rows: 40, seconds: 17, lamps: [lane] }), size = 60 * 40 * 3, frames = 9000, rgb = new Uint8Array(frames * size);
+    for (let frame = 0; frame < frames; frame++) rgb.set(one.rgb.subarray(frame % one.times.length * size, (frame % one.times.length + 1) * size), frame * size);
+    const grid = { ...one, rgb, times: Float64Array.from({ length: frames }, (_, index) => index / 30) };
+    const before = process.memoryUsage().arrayBuffers;
+    let most = 0;
+    const real = globalThis.Float32Array;
+    globalThis.Float32Array = new Proxy(real, { construct(target, args) { const made = Reflect.construct(target, args) as Float32Array; most = Math.max(most, process.memoryUsage().arrayBuffers - before); return made; } });
+    try { expect(fitLaneClocks(grid).clocks.length).toBeGreaterThan(10); } finally { globalThis.Float32Array = real; }
+    expect(most / 2 ** 20).toBeLessThan(150);
+  }, 20_000);
 });
 
 function fixture(name: string): FrameGrid {
