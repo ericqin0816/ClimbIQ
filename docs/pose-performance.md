@@ -2,9 +2,35 @@
 
 This work measures desktop-browser execution of existing recordings. It does not establish independent timing or pose accuracy, and it is not an iPhone benchmark.
 
+## Hold-based wall scale, occlusion handling and overlap (December 2026)
+
+This section describes the current code. The next one describes the version just before it.
+
+- **Wall scale from the holds** (`src/lib/wallHoldCalibration.ts`). Red shapes are matched to the 20 published hold positions in both lanes, and the climber's zone decides which lane is measured. It is refused unless the climber's own lane has at least 8 matched holds, both lanes together have 14, the matches reach from 5 m or lower to 9 m or higher, and the median error is at most 5.5 cm. The older lamp-based estimate is the fallback and now refuses a lane that does not contain the climber. The old estimate had measured the wrong lane on `IMG_9077.MOV`, which left it with no usable frames.
+- **People and exposure.** A moving shape much larger than a climber is ignored, brightness changes are compensated, and a climber lost behind someone is looked for further up the lane.
+- **Fewer retries.** Only the retries that recovered frames remain: replaying the first good crop, then one closer crop cut from the crop already drawn.
+- **Overlap.** Crop positions come from motion, not from the pose, so the next frame is sought and cropped while the worker infers the current one. This step alone left every landmark and frame time identical on all eight recordings.
+
+Usable frames through the production app, automatic calibration, 10 per second. Pass time runs the tracker directly, one recording at a time, with the same calibration for both versions; ranges are two runs on a PC that was busy with other work, so read them as approximate. "Before" is commit `d132e68`.
+
+| Recording | Usable frames in the app | Pass time |
+| --- | --- | --- |
+| `12.24.mov` | 111 → 112 of 123 | 18–21 → 18–21 s |
+| `12.42.mov` | 125 → 123 of 125 | 11–15 → 8–12 s |
+| `12.96.mov` | 130 → 128 of 130 | 9–10 → 6–7 s |
+| `IMG_8903.MOV` | 109 → 98 of 116 | 38–45 → 8–9 s |
+| `IMG_9075.MOV` | none (calibration refused) → 106 of 114 | 34–52 → 7 s |
+| `IMG_9076.MOV` | none (calibration refused) → 114 of 114 | 13–26 → 7 s |
+| `IMG_9077.MOV` | 0 → 109 of 110 | 12–15 → 8 s |
+| `IMG_9199.MOV` | 105 → 105 of 105 | 10 → 6–7 s |
+
+The frames lost on `IMG_8903.MOV` are where people walk in front of the climber. `12.24.mov` stays slow because its small, washed-out climber near the top needs repeated attempts.
+
+Decoding frames in sequence with WebCodecs instead of seeking was considered and not built. Seeking totals 0.8–1.7 s per pass and mostly overlaps inference, while sequential decoding would have to decode every frame in the range. This is reasoned from the profile; no WebCodecs version was timed, and phones were not measured.
+
 ## Motion-aimed tracking (December 2026)
 
-Sections below this one describe the earlier model-only search. Their frame counts and timings do not apply to the current default path.
+Sections below this one describe the earlier model-only search. Their frame counts and timings do not apply to the current default path, and neither does this section's table.
 
 Method, in `src/lib/poseMotion.ts` and `src/lib/poseAnalysis.ts`:
 
@@ -42,7 +68,7 @@ Version 1.5.0 returned the same landmarks as 0.10.35 on every compared frame (ma
 | IMAGE mode instead of VIDEO | Fewer usable frames on all four recordings |
 | 15 samples per second by default | No steadier, about 1.5× the work |
 | Contrast stretching, 256 px crops, 0.5 presence threshold | No consistent gain, or worse |
-| Exposure compensation before differencing | Did not recover the recording it was meant for |
+| Exposure compensation before differencing | Did not recover the recording it was meant for; adopted later for `IMG_9075.MOV`, see above |
 
 ## Baseline and repeatable method
 

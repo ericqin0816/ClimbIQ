@@ -237,7 +237,7 @@ const MOTION_ANALYSIS_DIMENSION = 640;
 const MAXIMUM_MOVING_LANE_FRACTION = 0.2;
 /** Square crop side and accepted pose offset, in expected climber extents. */
 const CLIMBER_CROP_RATIO = 2;
-const CLIMBER_CROP_RETRIES = [1.35, 0.8] as const;
+const CLIMBER_CROP_RETRY = 0.8;
 const CLIMBER_CROP_PIXELS = 448;
 const CLIMBER_POSE_OFFSET_RATIO = 0.27;
 /** A climber's mass sits slightly above the centroid of what moves, because
@@ -264,10 +264,7 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
   motionCanvas.width = Math.round(video.videoWidth * scale);
   motionCanvas.height = Math.round(video.videoHeight * scale);
   const motionContext = motionCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
-  const cropCanvas = document.createElement("canvas");
-  cropCanvas.width = cropCanvas.height = CLIMBER_CROP_PIXELS;
-  const cropContext = cropCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
-  if (!motionContext || !cropContext) return undefined;
+  if (!motionContext) return undefined;
   const readMotionImage = (): MotionImage => {
     motionContext.imageSmoothingEnabled = true;
     motionContext.imageSmoothingQuality = "high";
@@ -310,68 +307,74 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
   const tracker = await run.createTracker(1);
   let timestamp = 0;
   const interval = Math.max(33, Math.round(1000 / run.settings.sampleFps));
-  const detect = async () => tracker.detect(cropCanvas, timestamp += interval);
+  const detect = (canvas: HTMLCanvasElement) => tracker.detect(canvas, timestamp += interval);
+  const blank = createCropCanvas(), firstGood = createCropCanvas(), closeUp = createCropCanvas();
+  let primable = false;
   /** The tracker keeps refining its last region, even one that sits on a hold.
    * An empty image makes it forget. */
-  const forget = async () => {
-    cropContext.fillStyle = "#808080";
-    cropContext.fillRect(0, 0, CLIMBER_CROP_PIXELS, CLIMBER_CROP_PIXELS);
-    await detect();
-  };
+  const forget = () => detect(blank.canvas);
   // High on the wall the model can follow a small climber but often cannot find
   // one from scratch. Every crop shows the climber centred at the same scale,
   // so a crop that worked earlier puts the tracker back on the right region.
-  const firstGood = createCropCopy(), lastGood = createCropCopy();
-  const prime = async (reference: CropCopy, center: NormalizedPoint, extent: number) => {
-    if (!reference.filled) return false;
+  // The first one is best: the climber is nearest and clearest there.
+  const prime = async ({ center, extent, crop }: ClimberView) => {
+    if (!primable) return false;
     await forget();
-    cropContext.drawImage(reference.canvas, 0, 0);
-    const region = climberCropRegion(video, center, extent * CLIMBER_CROP_RATIO);
-    return mapPoseCandidatesFromRegion(await detect(), region)
+    return mapPoseCandidatesFromRegion(await detect(firstGood.canvas), crop.region)
       .some(landmarks => poseMotionOffset(landmarks, center, extent, video) < CLIMBER_LOST_OFFSET_RATIO);
   };
 
-  const infer = async (center: NormalizedPoint, previous: NormalizedPoint | undefined, elapsed: number, highestY?: number) => {
-    const extent = extentAt(center);
+  const infer = async (view: ClimberView | undefined, previous: NormalizedPoint | undefined, elapsed: number, highestY?: number, retry = true) => {
     let candidateCount = 0;
     let rejection: string | undefined;
-    if (extent === undefined) return { candidateCount, rejection, selected: undefined };
-    const attempt = async (ratio: number, passes = 1) => {
-      const region = renderClimberCrop(video, center, extent * CLIMBER_CROP_RATIO * ratio, cropCanvas, cropContext);
+    if (!view) return { candidateCount, rejection, selected: undefined };
+    const { center, extent, crop } = view;
+    const attempt = async (canvas: HTMLCanvasElement, region: PoseSearchRegion, passes = 1) => {
       let candidates: NormalizedLandmark[][] = [];
-      for (let pass = 0; pass < passes; pass += 1) candidates = await detect();
+      for (let pass = 0; pass < passes; pass += 1) candidates = await detect(canvas);
       check();
       candidates = mapPoseCandidatesFromRegion(candidates, region);
       candidateCount = Math.max(candidateCount, candidates.length);
       const matching = candidates.filter(landmarks => poseMatchesMotion(landmarks, center, extent, video));
       const selection = selectTrackedPose(matching, identityZone, previous, elapsed, calibration, highestY);
       rejection = selection.selected || matching.length ? selection.warning : candidates.length ? MOTION_MISMATCH_WARNING : rejection;
-      if (selection.selected && ratio === 1) {
-        if (!firstGood.filled) firstGood.store(cropCanvas);
-        lastGood.store(cropCanvas);
+      if (selection.selected && canvas === crop.canvas && !primable) {
+        firstGood.context.drawImage(canvas, 0, 0);
+        primable = true;
       }
       const following = candidates.some(landmarks => poseMotionOffset(landmarks, center, extent, video) < CLIMBER_LOST_OFFSET_RATIO);
       return { selected: selection.selected, following };
     };
 
-    const tracked = await attempt(1);
+    const tracked = await attempt(crop.canvas, crop.region);
     if (tracked.selected) return { candidateCount, rejection, selected: tracked.selected };
     // A slightly misplaced pose costs this frame, not the track behind it.
-    if (tracked.following) return { candidateCount, rejection, selected: undefined };
-    for (const reference of [lastGood, firstGood]) {
-      if (!await prime(reference, center, extent)) continue;
-      check();
-      // The second look settles the region and landmark filter on this frame.
-      const primed = await attempt(1, 2);
-      if (primed.selected) return { candidateCount, rejection, selected: primed.selected };
-    }
-    for (const ratio of CLIMBER_CROP_RETRIES) {
-      await forget();
-      const detected = await attempt(ratio);
-      if (detected.selected) return { candidateCount, rejection, selected: detected.selected };
-    }
-    return { candidateCount, rejection, selected: undefined };
+    if (tracked.following || !retry) return { candidateCount, rejection, selected: undefined };
+    // The second look settles the region and landmark filter on this frame.
+    const primed = await prime(view) ? await attempt(crop.canvas, crop.region, 2) : undefined;
+    check();
+    if (primed?.selected) return { candidateCount, rejection, selected: primed.selected };
+    await forget();
+    const detected = await attempt(closeUp.canvas, cropCloseUp(crop, closeUp));
+    return { candidateCount, rejection, selected: detected.selected };
   };
+
+  // Two crops: one with the model, one being drawn from the next frame.
+  const slots = [createCropCanvas(), createCropCanvas()];
+  const viewClimber = (center: NormalizedPoint | undefined, { canvas, context }: CropCanvas): ClimberView | undefined => {
+    const extent = center && extentAt(center);
+    if (!center || extent === undefined) return undefined;
+    return { center, extent, crop: { canvas, region: renderClimberCrop(video, center, extent * CLIMBER_CROP_RATIO, canvas, context) } };
+  };
+  /** Moves the video, so only one may run at a time. */
+  const prepare = async (index: number, locate: (time: number) => NormalizedPoint | undefined): Promise<PreparedFrame> => {
+    check();
+    await seekTo(video, times[index]);
+    check();
+    const actualTime = video.currentTime, decodedFrame = readDecodedVideoFrameTime(video);
+    return { actualTime, decodedFrame, view: viewClimber(locate(actualTime), slots[index % slots.length]) };
+  };
+  let upcoming: Promise<PreparedFrame> | undefined;
 
   try {
     const frames: BiomechanicsFrame[] = [];
@@ -380,11 +383,9 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
     let previous = seed?.center;
     let previousTime = seed?.rawTime;
     let highestY = seed?.center.y;
-    const inspect = async (index: number, center: NormalizedPoint | undefined, from: NormalizedPoint | undefined,
-      elapsed: number, limitY?: number) => {
-      const actualTime = video.currentTime, decodedFrame = readDecodedVideoFrameTime(video);
-      const result = center ? await infer(center, from, elapsed, limitY)
-        : { candidateCount: 0, rejection: undefined, selected: undefined };
+    const inspect = async (index: number, { actualTime, decodedFrame, view }: PreparedFrame, from: NormalizedPoint | undefined,
+      elapsed: number, limitY?: number, retry?: boolean) => {
+      const result = await infer(view, from, elapsed, limitY, retry);
       anchors[index] = result.selected?.center;
       frames[index] = buildPoseFrame(run, {
         actualTime, decodedFrame, candidateCount: result.candidateCount, rejection: result.rejection,
@@ -393,18 +394,20 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
       return result;
     };
 
+    // Where the climber is comes from motion, not from the pose, so the next
+    // frame can be sought and cropped while the model works on this one.
+    const follow = (time: number) => motion.observe(readMotionImage(), time)?.center;
     for (let index = 0; index < times.length; index += 1) {
-      check();
-      await seekTo(video, times[index]);
-      check();
-      const actualTime = video.currentTime;
-      const center = motion.observe(readMotionImage(), actualTime)?.center;
-      centers[index] = center;
-      const elapsed = previousTime === undefined ? 0 : Math.max(0, actualTime - previousTime);
-      const result = await inspect(index, center, previous, elapsed, highestY);
+      const prepared = await (upcoming ?? prepare(index, follow));
+      upcoming = index + 1 < times.length ? prepare(index + 1, follow) : undefined;
+      // Awaited on the next turn or on the way out; never left unhandled.
+      upcoming?.catch(() => undefined);
+      centers[index] = prepared.view?.center;
+      const elapsed = previousTime === undefined ? 0 : Math.max(0, prepared.actualTime - previousTime);
+      const result = await inspect(index, prepared, previous, elapsed, highestY);
       if (result.selected) {
         previous = result.selected.center;
-        previousTime = actualTime;
+        previousTime = prepared.actualTime;
         highestY = highestY === undefined ? previous.y : Math.min(highestY, previous.y);
         if (result.rejection) warnings.add(result.rejection);
       }
@@ -414,6 +417,7 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
 
     // Losing the body is direction dependent: a tracker entering a hard stretch
     // from the far side, already locked on, recovers real observations there.
+    // The retries already failed on these same images, so they are not repeated.
     for (let end = frames.length - 1; end >= 0; end -= 1) {
       if (frames[end].valid) continue;
       let begin = end;
@@ -422,15 +426,12 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
       let fromTime = end + 1 < frames.length ? frames[end + 1].rawTime : 0;
       if (from && centers[end + 1]) {
         await forget();
-        await seekTo(video, times[end + 1]);
-        check();
-        await infer(centers[end + 1]!, from, 0);
+        await infer((await prepare(end + 1, () => centers[end + 1])).view, from, 0);
         for (let index = end, misses = 0; index >= begin && misses < GAP_FILL_MAX_MISSES; index -= 1) {
           if (!centers[index]) { misses += 1; continue; }
-          await seekTo(video, times[index]);
-          check();
+          const prepared = await prepare(index, () => centers[index]);
           const kept = frames[index], keptAnchor = anchors[index];
-          const result = await inspect(index, centers[index], from, Math.abs(fromTime - video.currentTime));
+          const result = await inspect(index, prepared, from, Math.abs(fromTime - prepared.actualTime), undefined, false);
           if (result.selected && frames[index].valid) {
             from = result.selected.center;
             fromTime = frames[index].rawTime;
@@ -449,23 +450,25 @@ async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] 
     return frames;
   } finally {
     tracker.close();
+    // The caller takes the video back, so no seek may still be under way.
+    await upcoming?.catch(() => undefined);
   }
 }
 
-interface CropCopy { canvas: HTMLCanvasElement; filled: boolean; store(source: HTMLCanvasElement): void }
+interface CropCanvas { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D }
+interface ClimberCrop { canvas: HTMLCanvasElement; region: PoseSearchRegion }
+/** The climber in one frame, already cropped, so the video may move on. */
+interface ClimberView { center: NormalizedPoint; extent: number; crop: ClimberCrop }
+interface PreparedFrame { actualTime: number; decodedFrame: ReturnType<typeof readDecodedVideoFrameTime>; view?: ClimberView }
 
-function createCropCopy(): CropCopy {
+function createCropCanvas(): CropCanvas {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = CLIMBER_CROP_PIXELS;
   const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
-  return {
-    canvas,
-    filled: false,
-    store(source) {
-      context?.drawImage(source, 0, 0);
-      this.filled = Boolean(context);
-    },
-  };
+  if (!context) throw new Error("Center-of-mass analysis could not create a video crop canvas on this device.");
+  context.fillStyle = "#808080";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  return { canvas, context };
 }
 
 function climberCropRegion(video: HTMLVideoElement, center: NormalizedPoint, side: number): PoseSearchRegion {
@@ -496,6 +499,16 @@ function renderClimberCrop(
       (sourceRight - sourceLeft) * scale, (sourceBottom - sourceTop) * scale);
   }
   return climberCropRegion(video, center, side);
+}
+
+/** The middle of a crop, enlarged. Taken from the crop itself: reading the video
+ * again would cost every frame for a retry few of them need. */
+function cropCloseUp({ canvas, region }: ClimberCrop, target: CropCanvas): PoseSearchRegion {
+  const inset = (1 - CLIMBER_CROP_RETRY) / 2, width = region.right - region.left, height = region.bottom - region.top;
+  target.context.imageSmoothingQuality = "high";
+  target.context.drawImage(canvas, canvas.width * inset, canvas.height * inset, canvas.width * CLIMBER_CROP_RETRY,
+    canvas.height * CLIMBER_CROP_RETRY, 0, 0, target.canvas.width, target.canvas.height);
+  return { left: region.left + width * inset, top: region.top + height * inset, right: region.right - width * inset, bottom: region.bottom - height * inset };
 }
 
 const BODY_EXTENT_LANDMARKS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];

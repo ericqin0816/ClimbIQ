@@ -382,7 +382,7 @@ export function BiomechanicsPanel({
           ready={calibrationReady}
           label="Wall scale"
           detail={calibrationReady
-            ? session.calibration?.source === "automatic-approximate" ? "Automatic estimate" : "Marked by you"
+            ? session.calibration?.source === "automatic-approximate" ? session.calibration.confidence === "High" ? "Measured from the holds" : "Automatic estimate" : "Marked by you"
             : "Quick Analyze estimates it"}
         />
       </ul>
@@ -391,10 +391,12 @@ export function BiomechanicsPanel({
         {calibrationReady && !showCalibrationEditor ? (
           <div className="calibration-ready-row">
             <div>
-              <strong>{session.calibration?.source === "automatic-approximate" ? "Wall scale estimated" : "Wall scale ready"}</strong>
+              <strong>{session.calibration?.source === "automatic-approximate" && session.calibration.confidence !== "High" ? "Wall scale estimated" : "Wall scale ready"}</strong>
               <span>
                 {session.calibration?.source === "automatic-approximate"
-                  ? `Worked out from the video at ${session.calibration.frameRawTime.toFixed(3)}s, ${(session.calibration.confidence ?? "Low").toLowerCase()} confidence. Mark the four corners yourself for metres you can trust.`
+                  ? session.calibration.confidence === "High"
+                    ? `Measured from the route's holds at ${session.calibration.frameRawTime.toFixed(3)}s. Mark the four corners yourself if it looks off.`
+                    : `Worked out from the video at ${session.calibration.frameRawTime.toFixed(3)}s, ${(session.calibration.confidence ?? "Low").toLowerCase()} confidence. Mark the four corners yourself for metres you can trust.`
                   : `Marked at ${session.calibration!.frameRawTime.toFixed(3)}s. It holds as long as the camera stays put.`}
               </span>
             </div>

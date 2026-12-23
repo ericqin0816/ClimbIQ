@@ -296,7 +296,9 @@ export function applyTrajectoryKinematics(
   ];
   if (calibration.source === "automatic-approximate") {
     warnings.push(
-      `Wall scale was inferred automatically and is approximate${calibration.reason ? `: ${calibration.reason}` : "."} Mark the four lane corners manually when precise metre and m/s values matter.`,
+      calibration.confidence === "High" && calibration.reason
+        ? `Wall scale: ${calibration.reason}`
+        : `Wall scale was inferred automatically and is approximate${calibration.reason ? `: ${calibration.reason}` : "."} Mark the four lane corners manually when precise metre and m/s values matter.`,
     );
   }
   if (detectionCoverage < 0.8) {

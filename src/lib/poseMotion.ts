@@ -11,12 +11,19 @@ import { projectImagePointToWall } from "./wallCalibration";
  */
 
 /** Approximate reach of a climbing adult; crops and gates scale from it. */
-export const CLIMBER_EXTENT_METERS = 1.9;
+export const CLIMBER_EXTENT_METERS = 1.75;
 const FOREGROUND_THRESHOLD = 14;
 /** One very bright shoe must not outweigh a low-contrast torso. */
 const FOREGROUND_CEILING = 60;
 /** Blob area needed before a region counts as a person, in extent² × contrast. */
 const MINIMUM_MASS = 2;
+/** Somebody walking past the phone is far larger than a climber on the wall. */
+const MAXIMUM_MASS = 34;
+/** How far up the wall a climber can get while hidden. */
+const HIDDEN_CLIMB_SPEED = 2.6, TYPICAL_CLIMB_SPEED = 1.2;
+const REACQUIRE_STEP_RATIO = 0.4;
+/** Share of the climber's usual mass below which a blob is something else. */
+const SAME_BODY_SHARE = 0.3, REACQUIRED_BODY_SHARE = 0.5;
 /** Limbs cross the lane line legitimately; a second climber's torso does not. */
 const LANE_MARGIN_RATIO = 0.15;
 
@@ -63,9 +70,46 @@ export function* medianBackgroundSteps(shots: readonly MotionImage[], slices = 1
   return { data, width: first.width, height: first.height };
 }
 
+export type ExposureGain = readonly [number, number, number];
+const NEUTRAL_GAIN: ExposureGain = [1, 1, 1];
+const MAXIMUM_EXPOSURE_GAIN = 1.8;
+
+/** A face near the phone changes its exposure, and then every hold differs from
+ * the stored wall. The median frame/background ratio over the lane follows that
+ * change and ignores the climber, who covers a small part of it. */
+export function exposureGain(frame: MotionImage, background: MotionImage, calibration: WallCalibration): ExposureGain {
+  const { width, height } = background;
+  const rows = calibration.corners.map(corner => corner.image.y * height);
+  const top = Math.max(0, Math.round(Math.min(...rows))), bottom = Math.min(height - 1, Math.round(Math.max(...rows)));
+  const ratios: number[][] = [[], [], []];
+  for (let row = top; row <= bottom; row += 6) {
+    const lane = laneSpanAtY(calibration, row / height);
+    const to = Math.min(width - 1, Math.round(lane.right * width));
+    for (let column = Math.max(0, Math.round(lane.left * width)); column <= to; column += 4) {
+      const offset = (row * width + column) * 4;
+      for (let channel = 0; channel < 3; channel += 1) {
+        const expected = background.data[offset + channel], seen = frame.data[offset + channel];
+        // Clipped and near-black pixels carry no usable ratio.
+        if (expected >= 30 && expected <= 235 && seen <= 245) ratios[channel].push(seen / expected);
+      }
+    }
+  }
+  const [red, green, blue] = ratios.map(values => {
+    if (values.length < 50) return 1;
+    values.sort((left, right) => left - right);
+    return Math.min(MAXIMUM_EXPOSURE_GAIN, Math.max(1 / MAXIMUM_EXPOSURE_GAIN, values[values.length >> 1]));
+  });
+  return [red, green, blue];
+}
+
 /** Difference from the background after a 3×3 mean, which fades the thin
  * belay rope and compression speckle. Only the requested pixels are valid. */
-export function foregroundInRect(frame: MotionImage, background: MotionImage, rect: PixelRect): Float32Array {
+export function foregroundInRect(
+  frame: MotionImage,
+  background: MotionImage,
+  rect: PixelRect,
+  gain: ExposureGain = NEUTRAL_GAIN,
+): Float32Array {
   const { width, height } = background;
   const raw = new Float32Array(width * height), smooth = new Float32Array(width * height);
   const left = Math.max(1, Math.floor(rect.left)), right = Math.min(width - 2, Math.ceil(rect.right));
@@ -74,9 +118,9 @@ export function foregroundInRect(frame: MotionImage, background: MotionImage, re
     for (let x = left - 1; x <= right + 1; x += 1) {
       const pixel = y * width + x, offset = pixel * 4;
       raw[pixel] = Math.max(
-        Math.abs(frame.data[offset] - background.data[offset]),
-        Math.abs(frame.data[offset + 1] - background.data[offset + 1]),
-        Math.abs(frame.data[offset + 2] - background.data[offset + 2]),
+        Math.abs(frame.data[offset] - background.data[offset] * gain[0]),
+        Math.abs(frame.data[offset + 1] - background.data[offset + 1] * gain[1]),
+        Math.abs(frame.data[offset + 2] - background.data[offset + 2] * gain[2]),
       );
     }
   }
@@ -136,11 +180,12 @@ export function locateClimber(
   /** Expected climber extent in analysis pixels. */
   extent: number,
   windowRatio: number,
+  gain?: ExposureGain,
 ): ClimberLocation | undefined {
   const { width, height } = background;
   const half = extent * windowRatio, reach = half * 2;
   let x = predicted.x * width, y = predicted.y * height, weight = 0;
-  const foreground = foregroundInRect(frame, background, { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach });
+  const foreground = foregroundInRect(frame, background, { left: x - reach, right: x + reach, top: y - reach, bottom: y + reach }, gain);
   for (let iteration = 0; iteration < 4; iteration += 1) {
     let sumX = 0, sumY = 0;
     weight = 0;
@@ -159,25 +204,28 @@ export function locateClimber(
     x = sumX / weight; y = sumY / weight;
   }
   const mass = weight / (extent * extent);
-  return mass >= MINIMUM_MASS ? { center: { x: x / width, y: y / height }, mass } : undefined;
+  // A wider look takes in more limbs and rope.
+  return mass >= MINIMUM_MASS && mass <= MAXIMUM_MASS * Math.max(1, windowRatio / 0.62) ? { center: { x: x / width, y: y / height }, mass } : undefined;
 }
 
-/** Share of the selected lane that differs from the background. A bumped or
- * panning camera lights up every hold edge; one climber covers a few percent. */
+/** Share of the selected lane that differs from the background, in whichever
+ * half of the lane is quieter. A bumped or panning camera lights up every hold
+ * edge; people passing the phone cover one end, and a climber a few percent. */
 export function movingLaneFraction(frame: MotionImage, background: MotionImage, calibration: WallCalibration): number {
   const { width, height } = background;
   const rows = calibration.corners.map(corner => corner.image.y * height);
   const top = Math.max(1, Math.round(Math.min(...rows))), bottom = Math.min(height - 2, Math.round(Math.max(...rows)));
-  const foreground = foregroundInRect(frame, background, { left: 0, right: width, top, bottom });
-  let moving = 0, total = 0;
+  const foreground = foregroundInRect(frame, background, { left: 0, right: width, top, bottom },
+    exposureGain(frame, background, calibration));
+  const moving = [0, 0], total = [0, 0], middle = (top + bottom) / 2;
   for (let row = top; row <= bottom; row += 1) {
-    const lane = laneSpanAtY(calibration, row / height);
+    const lane = laneSpanAtY(calibration, row / height), half = row < middle ? 0 : 1;
     for (let column = Math.max(1, Math.round(lane.left * width)); column <= Math.min(width - 2, Math.round(lane.right * width)); column += 1) {
-      total += 1;
-      if (foreground[row * width + column] >= FOREGROUND_THRESHOLD) moving += 1;
+      total[half] += 1;
+      if (foreground[row * width + column] >= FOREGROUND_THRESHOLD) moving[half] += 1;
     }
   }
-  return total ? moving / total : 1;
+  return Math.min(...[0, 1].map(half => total[half] ? moving[half] / total[half] : 1));
 }
 
 /** Follows one climber through chronological frames with a damped prediction. */
@@ -185,7 +233,9 @@ export class ClimberMotionTracker {
   private position: NormalizedPoint;
   private velocity: NormalizedPoint = { x: 0, y: 0 };
   private time?: number;
+  private seenTime?: number;
   private acquired = false;
+  private usualMass = 0;
   private missed = 0;
 
   constructor(
@@ -211,23 +261,48 @@ export class ClimberMotionTracker {
     if (extent === undefined) return undefined;
     // The first look is centred on a loose user zone; later ones on a track.
     const windowRatio = this.acquired ? Math.min(0.9, 0.62 + this.missed * 0.07) : 0.9;
-    const found = locateClimber(frame, this.background, this.calibration, predicted, extent, windowRatio);
-    if (!found) {
+    const gain = exposureGain(frame, this.background, this.calibration);
+    const found = this.acquired && this.missed >= 2
+      ? this.reacquire(frame, time, gain)
+      : locateClimber(frame, this.background, this.calibration, predicted, extent, windowRatio, gain);
+    if (!found || found.mass < this.usualMass * SAME_BODY_SHARE) {
       this.missed += 1;
       this.velocity = { x: this.velocity.x * 0.5, y: this.velocity.y * 0.5 };
       return undefined;
     }
     if (this.acquired && elapsed > 0) {
-      const blend = Math.min(1, elapsed / 0.3);
+      const blend = Math.min(1, elapsed / 0.3), since = Math.max(elapsed, time - (this.seenTime ?? time));
       this.velocity = {
-        x: this.velocity.x * (1 - blend) + blend * (found.center.x - this.position.x) / elapsed,
-        y: this.velocity.y * (1 - blend) + blend * (found.center.y - this.position.y) / elapsed,
+        x: this.velocity.x * (1 - blend) + blend * (found.center.x - this.position.x) / since,
+        y: this.velocity.y * (1 - blend) + blend * (found.center.y - this.position.y) / since,
       };
     }
+    this.usualMass = this.usualMass ? this.usualMass * 0.85 + found.mass * 0.15 : found.mass;
     this.position = { ...found.center };
+    this.seenTime = time;
     this.acquired = true;
     this.missed = 0;
     return found;
+  }
+
+  /** The climber kept climbing while hidden. Look along the lane from where
+   * they were last seen to as far as they could have got. */
+  private reacquire(frame: MotionImage, time: number, gain: ExposureGain): ClimberLocation | undefined {
+    const { height } = this.background, hidden = time - (this.seenTime ?? time);
+    let best: ClimberLocation | undefined, bestCost = Infinity;
+    let climbed = -0.3;
+    for (let y = this.position.y; y > 0 && climbed <= hidden * HIDDEN_CLIMB_SPEED + 0.5;) {
+      const at = { x: this.position.x, y }, extent = this.extentAt(at);
+      if (extent === undefined) break;
+      const found = locateClimber(frame, this.background, this.calibration, at, extent, 0.62, gain);
+      if (found && found.mass >= this.usualMass * REACQUIRED_BODY_SHARE) {
+        const cost = Math.abs(climbed - hidden * TYPICAL_CLIMB_SPEED);
+        if (cost < bestCost) { best = found; bestCost = cost; }
+      }
+      y -= extent * REACQUIRE_STEP_RATIO / height;
+      climbed += CLIMBER_EXTENT_METERS * REACQUIRE_STEP_RATIO;
+    }
+    return best;
   }
 }
 

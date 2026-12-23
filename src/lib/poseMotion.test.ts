@@ -66,6 +66,25 @@ describe("motion-aimed climber location", () => {
     expect(Math.abs(px(tracker.observe(wall([{ x: 35, y: 115 }]), 0.7)!.center).y - 115)).toBeLessThan(2);
   });
 
+  it("does not follow somebody walking past the phone, and finds the climber above them", () => {
+    const tracker = new ClimberMotionTracker(background, calibration, () => EXTENT, { x: 35 / WIDTH, y: 160 / HEIGHT });
+    for (let step = 0; step < 5; step += 1) tracker.observe(wall([{ x: 35, y: 160 - step * 2 }]), step / 10);
+    for (let step = 5; step < 12; step += 1) {
+      const seen = tracker.observe(wall([{ x: 35, y: 160 - step * 2 }, { x: 25 + step * 2, y: 150, w: 45, h: 100 }]), step / 10);
+      if (seen) expect(Math.abs(px(seen.center).y - (160 - step * 2))).toBeLessThan(12);
+    }
+    expect(Math.abs(px(tracker.observe(wall([{ x: 35, y: 136 }]), 1.2)!.center).y - 136)).toBeLessThan(2);
+  });
+
+  it("does not mistake an exposure change for movement", () => {
+    const darker = (frame: MotionImage): MotionImage => ({ ...frame, data: frame.data.map((value, index) => index % 4 === 3 ? value : value * 0.75) });
+    expect(movingLaneFraction(darker(wall([{ x: 35, y: 90 }])), background, calibration)).toBeLessThan(0.06);
+    const tracker = new ClimberMotionTracker(background, calibration, () => EXTENT, { x: 35 / WIDTH, y: 150 / HEIGHT });
+    tracker.observe(wall([{ x: 35, y: 150 }]), 0);
+    expect(Math.abs(px(tracker.observe(darker(wall([{ x: 35, y: 146 }])), 0.1)!.center).y - 146)).toBeLessThan(2);
+    expect(tracker.observe(darker(wall()), 0.2)).toBeUndefined();
+  });
+
   it("separates one moving climber from a camera that shifted", () => {
     expect(movingLaneFraction(wall([{ x: 35, y: 90 }]), background, calibration)).toBeLessThan(0.05);
     expect(movingLaneFraction(wall([], 5), background, calibration)).toBeGreaterThan(0.2);

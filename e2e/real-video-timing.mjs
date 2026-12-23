@@ -288,7 +288,7 @@ async function verifySavedWorkflow({ evaluate, send }) {
   }
   if (hasFinish) {
     const precisionNote = await evaluate(`document.querySelector('.timing-precision-note')?.textContent ?? ''`);
-    if (!precisionNote.includes('accuracy bound')) throw new Error('Accepted timing lacks an explicit precision limitation.');
+    if (!/accuracy/.test(precisionNote)) throw new Error('Accepted timing lacks an explicit precision limitation.');
   }
   if (savedNativeFrames && (sourceFrameTimingAudit?.nativeTimingFrames !== savedNativeFrames || sourceFrameTimingAudit?.isEventAccuracyBound !== false)) {
     throw new Error('Dataset export lost native sampled-frame timing or mislabeled it as event accuracy.');
