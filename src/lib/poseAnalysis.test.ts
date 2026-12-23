@@ -1,6 +1,6 @@
 import type { NormalizedLandmark } from "@mediapipe/tasks-vision";
 import { describe, expect, it } from "vitest";
-import type { NormalizedZone, WallCalibration } from "../types";
+import type { BiomechanicsFrame, NormalizedZone, WallCalibration } from "../types";
 import { buildWallCalibration } from "./wallCalibration";
 import {
   buildPoseCropRaster,
@@ -8,9 +8,11 @@ import {
   buildPoseSampleTimes,
   buildPoseSearchRegion,
   expandPoseSearchRegion,
+  fillUnusableStretches,
   mapPoseLandmarksFromRegion,
   nextPoseInferenceTimestamp,
   poseLaneCorridorAtY,
+  poseMatchesMotion,
   poseRecoveryStep,
   selectTrackedPose,
 } from "./poseAnalysis";
@@ -439,3 +441,57 @@ function poseAt(x: number, y: number): NormalizedLandmark[] {
   landmarks[24] = { x: x + 0.02, y, z: 0, visibility: 1 };
   return landmarks;
 }
+
+describe("pose agreement with observed motion", () => {
+  const video = { videoWidth: 500, videoHeight: 1000 };
+  const standing = () => {
+    const points: Record<number, [number, number]> = { 0: [0, -90], 11: [-20, -60], 12: [20, -60], 13: [-30, -30], 14: [30, -30], 15: [-30, 0], 16: [30, 0],
+      23: [-15, 0], 24: [15, 0], 25: [-15, 45], 26: [15, 45], 27: [-15, 90], 28: [15, 90], 29: [-15, 93], 30: [15, 93], 31: [-18, 95], 32: [18, 95] };
+    return Array.from({ length: 33 }, (_, index) => {
+      const [x, y] = points[index] ?? [0, 0];
+      return { x: 0.5 + x / 500, y: 0.5 + y / 1000, z: 0, visibility: 1 };
+    }) as NormalizedLandmark[];
+  };
+
+  it("accepts a body-sized pose on the moving climber", () => {
+    expect(poseMatchesMotion(standing(), { x: 0.5, y: 0.5 }, 190, video)).toBe(true);
+  });
+  it.each([
+    ["on holds beside the climber", { x: 0.66, y: 0.5 }, 190],
+    ["that slipped down onto the legs", { x: 0.5, y: 0.45 }, 190],
+    ["much larger than a climber", { x: 0.5, y: 0.5 }, 90],
+    ["collapsed onto a hold", { x: 0.5, y: 0.5 }, 900],
+  ])("rejects a pose %s", (_, center, extent) => {
+    expect(poseMatchesMotion(standing(), center, extent, video)).toBe(false);
+  });
+});
+
+describe("long stretches where motion lost the climber", () => {
+  // Ten samples a second, climbing one metre a second up the lane centre.
+  const track = (gap: [number, number] | undefined, xMeters = 1.5): BiomechanicsFrame[] => Array.from({ length: 40 }, (_, index) => {
+    const valid = !gap || index < gap[0] || index > gap[1];
+    return {
+      rawTime: index / 10, climbTime: index / 10, poseDetected: true, landmarks: [], massCoverage: valid ? 1 : 0, meanVisibility: 1, valid,
+      wallCom: valid ? { xMeters, yMeters: index / 10 } : undefined,
+    };
+  });
+  const validCount = (frames: BiomechanicsFrame[]) => frames.filter(frame => frame.valid).length;
+
+  it("fills them from a search that agrees on both sides", () => {
+    expect(validCount(fillUnusableStretches(track([10, 24]), track(undefined, 1.7)))).toBe(40);
+    // The phone was still being set down: only the later side exists.
+    expect(validCount(fillUnusableStretches(track([0, 14]), track(undefined, 1.7)))).toBe(40);
+  });
+
+  it("never splices in a search that followed somebody else", () => {
+    const followed = track([10, 24]);
+    expect(fillUnusableStretches(followed, track(undefined, 3.2))).toEqual(followed);
+    const switched = track(undefined).map((frame, index) => index > 20 ? { ...frame, wallCom: { xMeters: 3.2, yMeters: 0.5 } } : frame);
+    expect(fillUnusableStretches(followed, switched)).toEqual(followed);
+  });
+
+  it("leaves short gaps as gaps", () => {
+    const followed = track([10, 16]);
+    expect(fillUnusableStretches(followed, track(undefined))).toEqual(followed);
+  });
+});

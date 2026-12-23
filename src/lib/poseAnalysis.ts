@@ -8,14 +8,23 @@ import type {
   PoseLandmarkPoint,
   WallCalibration,
 } from "../types";
-import { applyTrajectoryKinematics, computeImageCom, computeWallCom } from "./biomechanics";
+import { applyTrajectoryKinematics, computeImageCom, computeWallCom, DEFAULT_BIOMECHANICS_SETTINGS } from "./biomechanics";
 import { sampleFramesInRange, seekTo } from "./videoFrameSampler";
-import { validateWallCalibration } from "./wallCalibration";
+import { validateWallCalibration, type HomographyMatrix } from "./wallCalibration";
 import { readDecodedVideoFrameTime } from "./decodedVideoFrame";
 import { summarizeSourceSampleTiming } from "./sourceSampleTiming";
 import { resolveAppAssetUrl } from "./appAssets";
 import { verifiedPoseModelCache } from "./verifiedModelCache";
-import { configuredPoseExecutionMode, createPoseInference, type PoseExecutionMode } from "./poseInference";
+import { configuredPoseExecutionMode, createPoseInference, type PoseExecutionMode, type PoseInferenceBackend } from "./poseInference";
+import {
+  backgroundSampleTimes,
+  climberExtentPixels,
+  ClimberMotionTracker,
+  medianBackgroundSteps,
+  movingLaneFraction,
+  zoneCenter,
+  type MotionImage,
+} from "./poseMotion";
 
 const MEDIAPIPE_WASM_RELATIVE_PATH = "mediapipe/wasm";
 const MODEL_RELATIVE_PATH = "models/pose_landmarker_full.task";
@@ -90,12 +99,476 @@ export async function analyzePoseVideo({
     loadVerifiedModel(signal),
   ]);
   checkCancelled(isCancelled, signal);
-  const landmarker = await createPoseInference(modelAssetBuffer, assetUrl(MEDIAPIPE_WASM_RELATIVE_PATH), signal, executionMode)
-    .catch(error => { checkCancelled(isCancelled, signal); throw error; });
+  const run: PoseTrackingRun = {
+    video, startRawTime, endRawTime, times, settings, calibration, matrix: calibrationValidation.matrix, identityZone,
+    seed: validatePoseTrackingSeed(trackingSeed, startRawTime, calibration),
+    warnings: new Set<string>(),
+    check: () => checkCancelled(isCancelled, signal),
+    onFrame: processed => onProgress?.({ phase: "analyzing", processed, total: times.length }),
+    createTracker: async numPoses => {
+      const tracker = await createPoseInference(modelAssetBuffer, assetUrl(MEDIAPIPE_WASM_RELATIVE_PATH), signal, executionMode, numPoses)
+        .catch(error => { checkCancelled(isCancelled, signal); throw error; });
+      try {
+        onBackendSelected?.({ backend: tracker.backend, fallbackReason: tracker.fallbackReason });
+        checkCancelled(isCancelled, signal);
+        return tracker;
+      } catch (error) { tracker.close(); throw error; }
+    },
+  };
+  let frames: BiomechanicsFrame[];
+  let runWarnings: Set<string>;
+  try {
+    // Motion aims the crop and vetoes wrong poses. When the camera moved or the
+    // climber cannot be separated from the wall, search with the pose model.
+    const followed = await trackByMotion(run);
+    frames = followed ?? [];
+    runWarnings = run.warnings;
+    if (!followed || unusableStretches(followed).length) {
+      const searchRun = { ...run, warnings: new Set<string>() };
+      const searched = await trackBySearch(searchRun);
+      const validCount = (candidates: BiomechanicsFrame[]) => candidates.filter(frame => frame.valid).length;
+      if (!followed || (validCount(followed) < times.length * MINIMUM_FOLLOWED_SHARE && validCount(searched) > validCount(followed))) {
+        frames = searched;
+        runWarnings = searchRun.warnings;
+      } else {
+        frames = fillUnusableStretches(followed, searched);
+      }
+    }
+  } catch (error) {
+    checkCancelled(isCancelled, signal);
+    throw error;
+  }
 
+  checkCancelled(isCancelled, signal);
+  onProgress?.({ phase: "finalizing", processed: times.length, total: times.length });
+  const kinematics = applyTrajectoryKinematics(frames, settings, calibration);
+  const sourceTiming = summarizeSourceSampleTiming(frames);
+  if (sourceTiming.repeatedNativeFrames) {
+    runWarnings.add(`${sourceTiming.repeatedNativeFrames} requested samples reused an already observed source frame. Repeated images cannot supply independent Hold 10 dwell samples.`);
+  }
+  for (const warning of kinematics.warnings) {
+    runWarnings.add(warning);
+  }
+  if (kinematics.metrics.validFrames < 3) {
+    runWarnings.add("Fewer than three valid COM frames were found; velocity metrics are not reliable.");
+  }
+  if (kinematics.metrics.detectedFrames === 0) {
+    runWarnings.add("No person was detected. Confirm that the wall corners and Start Body Zone surround the climber at the beginning of the selected range.");
+  } else if ((kinematics.metrics.selectedFrames ?? 0) === 0) {
+    runWarnings.add("People were detected, but none could be safely associated with the climber. Tighten the Start Body Zone around the athlete only.");
+  }
+
+  return {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    method: "MediaPipe Pose Landmarker",
+    model: "Pose Landmarker Full",
+    modelVersion: "float16/1",
+    coordinateSystem: "calibrated-wall-plane",
+    startRawTime,
+    endRawTime,
+    identityZone: identityZone ? { ...identityZone } : undefined,
+    settings: { ...settings },
+    frames: kinematics.frames,
+    metrics: kinematics.metrics,
+    warnings: Array.from(runWarnings),
+  };
+}
+
+interface PoseTrackingRun {
+  video: HTMLVideoElement;
+  startRawTime: number;
+  endRawTime: number;
+  times: number[];
+  settings: BiomechanicsSettings;
+  calibration: WallCalibration;
+  matrix: HomographyMatrix;
+  identityZone?: NormalizedZone;
+  seed: AnalyzePoseVideoOptions["trackingSeed"];
+  warnings: Set<string>;
+  check(): void;
+  onFrame(processed: number): void;
+  createTracker(numPoses: number): Promise<PoseInferenceBackend>;
+}
+
+/** Below this share of usable frames the model-only search may replace the result. */
+const MINIMUM_FOLLOWED_SHARE = 0.35;
+/** Motion lost the climber for this long: somebody walked past the phone, or it
+ * was still being set down. The model-only search does not depend on motion. */
+const UNUSABLE_STRETCH_SECONDS = 1;
+/** Both methods must put the climber in the same place next to a stretch. */
+const STRETCH_AGREEMENT_METERS = 0.6;
+const STRETCH_NEIGHBOUR_FRAMES = 5;
+
+function unusableStretches(frames: BiomechanicsFrame[]): Array<{ begin: number; end: number }> {
+  const stretches: Array<{ begin: number; end: number }> = [];
+  for (let begin = 0; begin < frames.length; begin += 1) {
+    if (frames[begin].valid) continue;
+    let end = begin;
+    while (end + 1 < frames.length && !frames[end + 1].valid) end += 1;
+    if (frames[end].rawTime - frames[begin].rawTime >= UNUSABLE_STRETCH_SECONDS) stretches.push({ begin, end });
+    begin = end;
+  }
+  return stretches;
+}
+
+/** Fills long stretches from an independent search, but only where the two
+ * agree on every side of the stretch, so it cannot splice in another person. */
+export function fillUnusableStretches(followed: BiomechanicsFrame[], searched: BiomechanicsFrame[]): BiomechanicsFrame[] {
+  const frames = [...followed];
+  const agrees = (from: number, step: 1 | -1) => {
+    for (let count = 0, index = from; count < STRETCH_NEIGHBOUR_FRAMES; count += 1, index += step) {
+      const left = followed[index]?.wallCom, right = searched[index]?.wallCom;
+      if (followed[index]?.valid && searched[index]?.valid && left && right) {
+        return Math.hypot(left.xMeters - right.xMeters, left.yMeters - right.yMeters) < STRETCH_AGREEMENT_METERS;
+      }
+    }
+    return false;
+  };
+  for (const { begin, end } of unusableStretches(followed)) {
+    const before = begin > 0, after = end < followed.length - 1;
+    if ((!before && !after) || (before && !agrees(begin - 1, -1)) || (after && !agrees(end + 1, 1))) continue;
+    for (let index = begin; index <= end; index += 1) if (searched[index].valid) frames[index] = searched[index];
+  }
+  return frames;
+}
+const MOTION_ANALYSIS_DIMENSION = 640;
+/** One climber covers roughly 2–8% of a lane; a shifted camera far more. */
+const MAXIMUM_MOVING_LANE_FRACTION = 0.2;
+/** Square crop side and accepted pose offset, in expected climber extents. */
+const CLIMBER_CROP_RATIO = 2;
+const CLIMBER_CROP_RETRIES = [1.35, 0.8] as const;
+const CLIMBER_CROP_PIXELS = 448;
+const CLIMBER_POSE_OFFSET_RATIO = 0.27;
+/** A climber's mass sits slightly above the centroid of what moves, because
+ * striding legs differ from the wall more than the trunk. A pose below it has
+ * usually slipped onto the legs during a lunge. */
+const CLIMBER_MASS_ABOVE_MOTION = 0.1;
+/** Beyond this the tracked region itself is on something else. */
+const CLIMBER_LOST_OFFSET_RATIO = 0.5;
+const GAP_FILL_MAX_MISSES = 5;
+export const MOTION_MISMATCH_WARNING = "A pose was found but did not match the moving climber, so this frame is left as a gap.";
+
+/**
+ * Follows the climber's motion against the static wall and runs the pose model
+ * on a crop that always holds one body at the same apparent size. Returns
+ * undefined when motion cannot be trusted, without any partial result.
+ */
+async function trackByMotion(run: PoseTrackingRun): Promise<BiomechanicsFrame[] | undefined> {
+  const { video, times, calibration, matrix, identityZone, seed, warnings, check, onFrame } = run;
+  // Without a selected body there is no safe way to tell two climbers apart.
+  const start = seed?.center ?? (identityZone && zoneCenter(identityZone));
+  if (!start) return undefined;
+  const scale = Math.min(1, MOTION_ANALYSIS_DIMENSION / Math.max(video.videoWidth, video.videoHeight));
+  const motionCanvas = document.createElement("canvas");
+  motionCanvas.width = Math.round(video.videoWidth * scale);
+  motionCanvas.height = Math.round(video.videoHeight * scale);
+  const motionContext = motionCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  const cropCanvas = document.createElement("canvas");
+  cropCanvas.width = cropCanvas.height = CLIMBER_CROP_PIXELS;
+  const cropContext = cropCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  if (!motionContext || !cropContext) return undefined;
+  const readMotionImage = (): MotionImage => {
+    motionContext.imageSmoothingEnabled = true;
+    motionContext.imageSmoothingQuality = "high";
+    motionContext.drawImage(video, 0, 0, motionCanvas.width, motionCanvas.height);
+    return motionContext.getImageData(0, 0, motionCanvas.width, motionCanvas.height);
+  };
+
+  const shots: MotionImage[] = [];
+  for (const time of backgroundSampleTimes(run.startRawTime, run.endRawTime, video.duration)) {
+    check();
+    await seekTo(video, time);
+    shots.push(readMotionImage());
+  }
+  check();
+  const steps = medianBackgroundSteps(shots);
+  let step = steps.next();
+  while (!step.done) {
+    await yieldToBrowser();
+    check();
+    step = steps.next();
+  }
+  const background = step.value;
+  const fractions: number[] = [];
+  for (const shot of shots) {
+    fractions.push(movingLaneFraction(shot, background, calibration));
+    await yieldToBrowser();
+    check();
+  }
+  fractions.sort((left, right) => left - right);
+  if (fractions[fractions.length >> 1] > MAXIMUM_MOVING_LANE_FRACTION) return undefined;
+  shots.length = 0;
+
+  const extentAt = (point: NormalizedPoint) => climberExtentPixels(point, matrix, video.videoWidth, video.videoHeight);
+  const motion = new ClimberMotionTracker(background, calibration, point => {
+    const extent = extentAt(point);
+    return extent === undefined ? undefined : extent * scale;
+  }, start);
+  // The crop isolates one climber, so a single-person tracker is both faster
+  // and steadier here. The model-only search still looks for two people.
+  const tracker = await run.createTracker(1);
+  let timestamp = 0;
+  const interval = Math.max(33, Math.round(1000 / run.settings.sampleFps));
+  const detect = async () => tracker.detect(cropCanvas, timestamp += interval);
+  /** The tracker keeps refining its last region, even one that sits on a hold.
+   * An empty image makes it forget. */
+  const forget = async () => {
+    cropContext.fillStyle = "#808080";
+    cropContext.fillRect(0, 0, CLIMBER_CROP_PIXELS, CLIMBER_CROP_PIXELS);
+    await detect();
+  };
+  // High on the wall the model can follow a small climber but often cannot find
+  // one from scratch. Every crop shows the climber centred at the same scale,
+  // so a crop that worked earlier puts the tracker back on the right region.
+  const firstGood = createCropCopy(), lastGood = createCropCopy();
+  const prime = async (reference: CropCopy, center: NormalizedPoint, extent: number) => {
+    if (!reference.filled) return false;
+    await forget();
+    cropContext.drawImage(reference.canvas, 0, 0);
+    const region = climberCropRegion(video, center, extent * CLIMBER_CROP_RATIO);
+    return mapPoseCandidatesFromRegion(await detect(), region)
+      .some(landmarks => poseMotionOffset(landmarks, center, extent, video) < CLIMBER_LOST_OFFSET_RATIO);
+  };
+
+  const infer = async (center: NormalizedPoint, previous: NormalizedPoint | undefined, elapsed: number, highestY?: number) => {
+    const extent = extentAt(center);
+    let candidateCount = 0;
+    let rejection: string | undefined;
+    if (extent === undefined) return { candidateCount, rejection, selected: undefined };
+    const attempt = async (ratio: number, passes = 1) => {
+      const region = renderClimberCrop(video, center, extent * CLIMBER_CROP_RATIO * ratio, cropCanvas, cropContext);
+      let candidates: NormalizedLandmark[][] = [];
+      for (let pass = 0; pass < passes; pass += 1) candidates = await detect();
+      check();
+      candidates = mapPoseCandidatesFromRegion(candidates, region);
+      candidateCount = Math.max(candidateCount, candidates.length);
+      const matching = candidates.filter(landmarks => poseMatchesMotion(landmarks, center, extent, video));
+      const selection = selectTrackedPose(matching, identityZone, previous, elapsed, calibration, highestY);
+      rejection = selection.selected || matching.length ? selection.warning : candidates.length ? MOTION_MISMATCH_WARNING : rejection;
+      if (selection.selected && ratio === 1) {
+        if (!firstGood.filled) firstGood.store(cropCanvas);
+        lastGood.store(cropCanvas);
+      }
+      const following = candidates.some(landmarks => poseMotionOffset(landmarks, center, extent, video) < CLIMBER_LOST_OFFSET_RATIO);
+      return { selected: selection.selected, following };
+    };
+
+    const tracked = await attempt(1);
+    if (tracked.selected) return { candidateCount, rejection, selected: tracked.selected };
+    // A slightly misplaced pose costs this frame, not the track behind it.
+    if (tracked.following) return { candidateCount, rejection, selected: undefined };
+    for (const reference of [lastGood, firstGood]) {
+      if (!await prime(reference, center, extent)) continue;
+      check();
+      // The second look settles the region and landmark filter on this frame.
+      const primed = await attempt(1, 2);
+      if (primed.selected) return { candidateCount, rejection, selected: primed.selected };
+    }
+    for (const ratio of CLIMBER_CROP_RETRIES) {
+      await forget();
+      const detected = await attempt(ratio);
+      if (detected.selected) return { candidateCount, rejection, selected: detected.selected };
+    }
+    return { candidateCount, rejection, selected: undefined };
+  };
+
+  try {
+    const frames: BiomechanicsFrame[] = [];
+    const centers: Array<NormalizedPoint | undefined> = [];
+    const anchors: Array<NormalizedPoint | undefined> = [];
+    let previous = seed?.center;
+    let previousTime = seed?.rawTime;
+    let highestY = seed?.center.y;
+    const inspect = async (index: number, center: NormalizedPoint | undefined, from: NormalizedPoint | undefined,
+      elapsed: number, limitY?: number) => {
+      const actualTime = video.currentTime, decodedFrame = readDecodedVideoFrameTime(video);
+      const result = center ? await infer(center, from, elapsed, limitY)
+        : { candidateCount: 0, rejection: undefined, selected: undefined };
+      anchors[index] = result.selected?.center;
+      frames[index] = buildPoseFrame(run, {
+        actualTime, decodedFrame, candidateCount: result.candidateCount, rejection: result.rejection,
+        landmarks: result.selected ? toStoredLandmarks(result.selected.landmarks) : [],
+      });
+      return result;
+    };
+
+    for (let index = 0; index < times.length; index += 1) {
+      check();
+      await seekTo(video, times[index]);
+      check();
+      const actualTime = video.currentTime;
+      const center = motion.observe(readMotionImage(), actualTime)?.center;
+      centers[index] = center;
+      const elapsed = previousTime === undefined ? 0 : Math.max(0, actualTime - previousTime);
+      const result = await inspect(index, center, previous, elapsed, highestY);
+      if (result.selected) {
+        previous = result.selected.center;
+        previousTime = actualTime;
+        highestY = highestY === undefined ? previous.y : Math.min(highestY, previous.y);
+        if (result.rejection) warnings.add(result.rejection);
+      }
+      onFrame(index + 1);
+      await yieldToBrowser();
+    }
+
+    // Losing the body is direction dependent: a tracker entering a hard stretch
+    // from the far side, already locked on, recovers real observations there.
+    for (let end = frames.length - 1; end >= 0; end -= 1) {
+      if (frames[end].valid) continue;
+      let begin = end;
+      while (begin > 0 && !frames[begin - 1].valid) begin -= 1;
+      let from = end + 1 < frames.length ? anchors[end + 1] : undefined;
+      let fromTime = end + 1 < frames.length ? frames[end + 1].rawTime : 0;
+      if (from && centers[end + 1]) {
+        await forget();
+        await seekTo(video, times[end + 1]);
+        check();
+        await infer(centers[end + 1]!, from, 0);
+        for (let index = end, misses = 0; index >= begin && misses < GAP_FILL_MAX_MISSES; index -= 1) {
+          if (!centers[index]) { misses += 1; continue; }
+          await seekTo(video, times[index]);
+          check();
+          const kept = frames[index], keptAnchor = anchors[index];
+          const result = await inspect(index, centers[index], from, Math.abs(fromTime - video.currentTime));
+          if (result.selected && frames[index].valid) {
+            from = result.selected.center;
+            fromTime = frames[index].rawTime;
+            misses = 0;
+          } else {
+            frames[index] = kept;
+            anchors[index] = keptAnchor;
+            misses += 1;
+          }
+          await yieldToBrowser();
+        }
+      }
+      end = begin;
+    }
+    for (const frame of frames) if (!frame.poseSelected && frame.warning) warnings.add(frame.warning);
+    return frames;
+  } finally {
+    tracker.close();
+  }
+}
+
+interface CropCopy { canvas: HTMLCanvasElement; filled: boolean; store(source: HTMLCanvasElement): void }
+
+function createCropCopy(): CropCopy {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = CLIMBER_CROP_PIXELS;
+  const context = canvas.getContext("2d", { alpha: false, willReadFrequently: true });
+  return {
+    canvas,
+    filled: false,
+    store(source) {
+      context?.drawImage(source, 0, 0);
+      this.filled = Boolean(context);
+    },
+  };
+}
+
+function climberCropRegion(video: HTMLVideoElement, center: NormalizedPoint, side: number): PoseSearchRegion {
+  const halfWidth = side / 2 / video.videoWidth, halfHeight = side / 2 / video.videoHeight;
+  return { left: center.x - halfWidth, top: center.y - halfHeight, right: center.x + halfWidth, bottom: center.y + halfHeight };
+}
+
+/** Draws a square around the climber. Area beyond the video stays neutral, so
+ * the body keeps its position and scale in the crop near an image edge. */
+function renderClimberCrop(
+  video: HTMLVideoElement,
+  center: NormalizedPoint,
+  side: number,
+  canvas: HTMLCanvasElement,
+  context: CanvasRenderingContext2D,
+): PoseSearchRegion {
+  const left = center.x * video.videoWidth - side / 2, top = center.y * video.videoHeight - side / 2;
+  const sourceLeft = Math.max(0, left), sourceTop = Math.max(0, top);
+  const sourceRight = Math.min(video.videoWidth, left + side), sourceBottom = Math.min(video.videoHeight, top + side);
+  const scale = canvas.width / side;
+  context.fillStyle = "#808080";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "high";
+  if (sourceRight > sourceLeft && sourceBottom > sourceTop) {
+    context.drawImage(video, sourceLeft, sourceTop, sourceRight - sourceLeft, sourceBottom - sourceTop,
+      (sourceLeft - left) * scale, (sourceTop - top) * scale,
+      (sourceRight - sourceLeft) * scale, (sourceBottom - sourceTop) * scale);
+  }
+  return climberCropRegion(video, center, side);
+}
+
+const BODY_EXTENT_LANDMARKS = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28];
+
+type VideoSize = Pick<HTMLVideoElement, "videoWidth" | "videoHeight">;
+
+/** A pose counts only when it sits on the moving body and is body sized. */
+export function poseMatchesMotion(
+  landmarks: NormalizedLandmark[],
+  center: NormalizedPoint,
+  extentPixels: number,
+  video: VideoSize,
+): boolean {
+  return poseMotionOffset(landmarks, center, extentPixels, video) < CLIMBER_POSE_OFFSET_RATIO;
+}
+
+/** Distance of the pose's mass from the moving body, in climber extents.
+ * Infinite for a pose that could not be this climber at any position. */
+function poseMotionOffset(landmarks: NormalizedLandmark[], center: NormalizedPoint, extentPixels: number, video: VideoSize): number {
+  const visible = BODY_EXTENT_LANDMARKS.map(index => landmarks[index]).filter(usableAnchor);
+  if (visible.length < 5) return Infinity;
+  const xs = visible.map(landmark => landmark.x * video.videoWidth), ys = visible.map(landmark => landmark.y * video.videoHeight);
+  const size = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  if (size < extentPixels * 0.3 || size > extentPixels * 1.35) return Infinity;
+  const com = computeImageCom(toStoredLandmarks(landmarks), MOTION_MATCH_SETTINGS).point;
+  return com
+    ? Math.hypot((com.x - center.x) * video.videoWidth / extentPixels,
+      (com.y - center.y) * video.videoHeight / extentPixels + CLIMBER_MASS_ABOVE_MOTION)
+    : Infinity;
+}
+const MOTION_MATCH_SETTINGS: BiomechanicsSettings = { ...DEFAULT_BIOMECHANICS_SETTINGS, minVisibility: 0.2, minMassCoverage: 0.5 };
+
+function buildPoseFrame(run: PoseTrackingRun, sample: {
+  actualTime: number;
+  decodedFrame: ReturnType<typeof readDecodedVideoFrameTime>;
+  landmarks: PoseLandmarkPoint[];
+  candidateCount: number;
+  rejection?: string;
+}): BiomechanicsFrame {
+  const { landmarks, candidateCount } = sample;
+  const imageEstimate = computeImageCom(landmarks, run.settings);
+  const wallEstimate = computeWallCom(landmarks, run.matrix, run.settings);
+  const valid = Boolean(imageEstimate.point && wallEstimate.point);
+  const massCoverage = Math.min(imageEstimate.massCoverage, wallEstimate.massCoverage);
+  return {
+    rawTime: roundMetric(sample.actualTime),
+    climbTime: roundMetric(sample.actualTime - run.startRawTime),
+    decodedFrameRawTime: sample.decodedFrame?.mediaTime,
+    sourceFrameDurationSeconds: sample.decodedFrame?.durationSeconds,
+    poseDetected: candidateCount > 0,
+    poseSelected: landmarks.length > 0,
+    poseCandidateCount: candidateCount,
+    landmarks,
+    imageCom: imageEstimate.point,
+    wallCom: wallEstimate.point,
+    massCoverage: roundMetric(massCoverage),
+    meanVisibility: roundMetric(Math.min(imageEstimate.meanVisibility, wallEstimate.meanVisibility)),
+    valid,
+    warning: !landmarks.length
+      ? candidateCount
+        ? sample.rejection ?? "A person was found but could not be safely associated with the climber."
+        : "No person was detected in the current wall search region."
+      : !valid
+        ? `Insufficient visible body mass (${Math.round(massCoverage * 100)}%).`
+        : undefined,
+  };
+}
+
+/** Model-only search, used when motion cannot isolate the climber. */
+async function trackBySearch(run: PoseTrackingRun): Promise<BiomechanicsFrame[]> {
+  const { video, times, settings, calibration, identityZone, seed, warnings, check, onFrame } = run;
+  const landmarker = await run.createTracker(2);
   const frames: BiomechanicsFrame[] = [];
-  const runWarnings = new Set<string>();
-  const seed = validatePoseTrackingSeed(trackingSeed, startRawTime, calibration);
   let previousCenter: NormalizedPoint | undefined = seed?.center;
   let previousCenterTime: number | undefined = seed?.rawTime;
   let highestTrackedY: number | undefined = seed?.center.y;
@@ -105,18 +578,15 @@ export async function analyzePoseVideo({
   // Prefer a consistent software raster path for fractional video crops.
   // Default canvas resampling varied across otherwise identical repeated passes.
   const cropContext = cropCanvas.getContext("2d", { alpha: false, willReadFrequently: true });
-
   try {
-    onBackendSelected?.({ backend: landmarker.backend, fallbackReason: landmarker.fallbackReason });
-    checkCancelled(isCancelled, signal);
     if (!cropContext) {
       throw new Error("Center-of-mass analysis could not create a video crop canvas on this device.");
     }
     for (let index = 0; index < times.length; index += 1) {
-      checkCancelled(isCancelled, signal);
+      check();
       const requestedTime = times[index];
       await seekTo(video, requestedTime);
-      checkCancelled(isCancelled, signal);
+      check();
       const actualTime = video.currentTime;
       const decodedFrame = readDecodedVideoFrameTime(video);
       const searchRegion = buildPoseSearchRegion(
@@ -175,7 +645,7 @@ export async function analyzePoseVideo({
         }
       }
       if (selection.warning) {
-        runWarnings.add(selection.warning);
+        warnings.add(selection.warning);
       }
 
       const landmarks = selection.selected ? toStoredLandmarks(selection.selected.landmarks) : [];
@@ -189,76 +659,17 @@ export async function analyzePoseVideo({
       } else {
         missedFrames += 1;
       }
-      const imageEstimate = computeImageCom(landmarks, settings);
-      const wallEstimate = computeWallCom(landmarks, calibrationValidation.matrix, settings);
-      const valid = Boolean(imageEstimate.point && wallEstimate.point);
-      frames.push({
-        rawTime: roundMetric(actualTime),
-        climbTime: roundMetric(actualTime - startRawTime),
-        decodedFrameRawTime: decodedFrame?.mediaTime,
-        sourceFrameDurationSeconds: decodedFrame?.durationSeconds,
-        poseDetected: detectedLandmarks.length > 0,
-        poseSelected: landmarks.length > 0,
-        poseCandidateCount: detectedLandmarks.length,
-        landmarks,
-        imageCom: imageEstimate.point,
-        wallCom: wallEstimate.point,
-        massCoverage: roundMetric(Math.min(imageEstimate.massCoverage, wallEstimate.massCoverage)),
-        meanVisibility: roundMetric(Math.min(imageEstimate.meanVisibility, wallEstimate.meanVisibility)),
-        valid,
-        warning: !landmarks.length
-          ? detectedLandmarks.length
-            ? selection.warning ?? "A person was found but could not be safely associated with the climber."
-            : "No person was detected in the current wall search region."
-          : !valid
-            ? `Insufficient visible body mass (${Math.round(Math.min(imageEstimate.massCoverage, wallEstimate.massCoverage) * 100)}%).`
-            : undefined,
-      });
+      frames.push(buildPoseFrame(run, {
+        actualTime, decodedFrame, landmarks, candidateCount: detectedLandmarks.length, rejection: selection.warning,
+      }));
 
-      onProgress?.({ phase: "analyzing", processed: index + 1, total: times.length });
+      onFrame(index + 1);
       await yieldToBrowser();
     }
-  } catch (error) {
-    checkCancelled(isCancelled, signal);
-    throw error;
+    return frames;
   } finally {
     landmarker.close();
   }
-
-  checkCancelled(isCancelled, signal);
-  onProgress?.({ phase: "finalizing", processed: times.length, total: times.length });
-  const kinematics = applyTrajectoryKinematics(frames, settings, calibration);
-  const sourceTiming = summarizeSourceSampleTiming(frames);
-  if (sourceTiming.repeatedNativeFrames) {
-    runWarnings.add(`${sourceTiming.repeatedNativeFrames} requested samples reused an already observed source frame. Repeated images cannot supply independent Hold 10 dwell samples.`);
-  }
-  for (const warning of kinematics.warnings) {
-    runWarnings.add(warning);
-  }
-  if (kinematics.metrics.validFrames < 3) {
-    runWarnings.add("Fewer than three valid COM frames were found; velocity metrics are not reliable.");
-  }
-  if (kinematics.metrics.detectedFrames === 0) {
-    runWarnings.add("No person was detected. Confirm that the wall corners and Start Body Zone surround the climber at the beginning of the selected range.");
-  } else if ((kinematics.metrics.selectedFrames ?? 0) === 0) {
-    runWarnings.add("People were detected, but none could be safely associated with the climber. Tighten the Start Body Zone around the athlete only.");
-  }
-
-  return {
-    version: 1,
-    createdAt: new Date().toISOString(),
-    method: "MediaPipe Pose Landmarker",
-    model: "Pose Landmarker Full",
-    modelVersion: "float16/1",
-    coordinateSystem: "calibrated-wall-plane",
-    startRawTime,
-    endRawTime,
-    identityZone: identityZone ? { ...identityZone } : undefined,
-    settings: { ...settings },
-    frames: kinematics.frames,
-    metrics: kinematics.metrics,
-    warnings: Array.from(runWarnings),
-  };
 }
 
 export function validatePoseTrackingSeed(

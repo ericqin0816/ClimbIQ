@@ -2,6 +2,48 @@
 
 This work measures desktop-browser execution of existing recordings. It does not establish independent timing or pose accuracy, and it is not an iPhone benchmark.
 
+## Motion-aimed tracking (December 2026)
+
+Sections below this one describe the earlier model-only search. Their frame counts and timings do not apply to the current default path.
+
+Method, in `src/lib/poseMotion.ts` and `src/lib/poseAnalysis.ts`:
+
+1. Fifteen frames across the range give a temporal median, which is the empty wall. Calibrated analysis already requires a fixed camera.
+2. Whatever differs from that wall inside the selected lane, near the last position, is the climber. This never supplies a COM. It centres the crop and sizes it from the wall calibration, and it rejects poses that landed elsewhere.
+3. The pose model runs in single-person VIDEO mode on that crop. When it loses the body, an earlier good crop is replayed to put its tracked region back. A backward pass then fills gaps from their far side.
+4. If the camera moved, or no Start Body Zone or seed exists, the earlier model-only search runs instead. It also fills a stretch of 1 s or more that motion lost, but only where both methods agree on every side of it.
+5. A robust offline smoother (constant velocity, Student-t weights) supplies positions for speeds. Implausible jumps are rejected. Missing frames stay missing.
+
+The default sample rate is now 10 per second, previously 5. Saved sessions keep their own setting.
+
+Desktop Chrome 159, worker backend, same calibration and range. "Before" is commit `5c9f1fa` at its default 5 per second; "after" is 10 per second. "Downward travel" sums every downward step between usable frames, which should be small on a climb.
+
+| Recording | Usable frames | Longest range without samples, after | Vertical gain counted | Downward travel | Pass time |
+| --- | --- | --- | --- | --- | --- |
+| `12.24.mov` | 41/62 → 114/123 | 0.50 s | 6.3 → 11.0 m | 1.74 → 0.64 m | 6.1 → 17.2 s |
+| `12.96.mov` | 54/65 → 130/130 | 0.20 s | 9.2 → 11.3 m | 1.28 → 0.64 m | 5.0 → 7.6 s |
+| `IMG_9199.MOV` | 38/53 → 105/105 | 0.10 s | 9.1 → 13.1 m | 0.06 → 0.06 m | 4.7 → 7.7 s |
+| `12.42.mov` | 57/63 → 125/125 | 0.10 s | 9.9 → 12.1 m | 1.49 → 0.50 m | 4.8 → 8.0 s |
+
+Fitting only even samples and predicting the odd ones gives a median error of 0.018–0.028 m, against 0.022–0.055 m for the old code at 10 per second. This measures consistency, not accuracy: there are no labelled body positions.
+
+Known limits: the haziest part of `12.24.mov` (about 20.0–20.8 s) stays mostly a gap with approximate limbs. People walking directly in front of the climber leave a gap. Native iPhone cost and quality are unverified.
+
+### MediaPipe 1.5.0 was evaluated and not adopted
+
+Version 1.5.0 returned the same landmarks as 0.10.35 on every compared frame (maximum difference 0), at the same speed. It adds 2.6 MB of WASM, ships no non-SIMD build (which `scripts/ios.mjs` checks for), and attempts to send usage metrics to `odml.pa.googleapis.com`. The attempt was observed with external DNS blocked; 0.10.35 made none. With no quality gain, the pinned 0.10.35 stays.
+
+### Tried and rejected
+
+| Change | Result |
+| --- | --- |
+| Heavy pose model | About 5× slower, fewer usable frames, 30.7 MB |
+| GPU delegate | No quality gain, little or no speed gain |
+| IMAGE mode instead of VIDEO | Fewer usable frames on all four recordings |
+| 15 samples per second by default | No steadier, about 1.5× the work |
+| Contrast stretching, 256 px crops, 0.5 presence threshold | No consistent gain, or worse |
+| Exposure compensation before differencing | Did not recover the recording it was meant for |
+
 ## Baseline and repeatable method
 
 The starting commit is `3f110af` (the first iPhone beta foundation). Before production performance changes, the existing full-workflow runner passed both selected originals:
