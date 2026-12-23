@@ -192,11 +192,19 @@ function assertTimingOnly(result, label) {
   assert.deepEqual(result.exceptions, [], `${label}: browser raised an uncaught exception.`);
 }
 
+/** Movement previews seek the video many times, so they wait for the tools that show them. */
+async function assertPreviewsOnDemand(app, label) {
+  const images = "document.querySelectorAll('.candidate-previews img').length";
+  assert.equal(await app.evaluate(images), 0, `${label}: previews were captured before the review tools opened.`);
+  await app.evaluate("(document.getElementById('review-tools').open = true)");
+  await app.until(`${images} >= 3 && ${app.idle}`, "movement previews once the review tools are open", 60000);
+}
+
 function assertFull(result, label) {
   assert(result.markers.every(marker => marker.acceptedRawTime !== null), `${label}: expected accepted Start and Finish on this complete test clip.`);
   assert(result.poseValidFrames > 0, `${label}: full analysis did not produce valid pose measurements.`);
   assert(result.movementCandidateCount > 0, `${label}: full analysis did not produce movement candidates.`);
-  assert(result.pngFrameEncodes > 0, `${label}: full analysis did not exercise candidate-preview frame capture.`);
+  assert.equal(result.pngFrameEncodes, 0, `${label}: full analysis captured movement previews nobody had opened.`);
   assert.deepEqual(result.exceptions, [], `${label}: browser raised an uncaught exception.`);
 }
 
@@ -231,6 +239,7 @@ async function runFollowup(open, fileName) {
   assertTimingOnly(first, fileName);
   report.laterFull = await run("full");
   assertFull(report.laterFull, `${fileName} full after timing-only`);
+  await assertPreviewsOnDemand(app, fileName);
   assert.deepEqual(report.laterFull.markers, first.markers, `${fileName}: running Full afterwards changed accepted timing evidence.`);
   report.reverseTimingOnly = await run("timing-only");
   assertTimingOnly(report.reverseTimingOnly, `${fileName} timing-only after Full`);
