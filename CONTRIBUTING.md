@@ -16,10 +16,10 @@ check the complete flow at desktop and phone widths.
 
 ## Testing with recordings
 
-Keep original recordings outside the project and set `CLIMBIQ_VIDEO_DIR` to
-their local folder. The runner defaults to `node_modules/.climbiq-private-videos/`
-for disposable test copies only: `npm ci` replaces `node_modules`, so never keep
-your only copy there. Recordings are not distributed with the repository. The
+Put recordings in `.private-media/private-videos/`, or set `CLIMBIQ_VIDEO_DIR`
+to another local folder. That directory is ignored by Git and Vercel, and it
+survives `npm ci`. Older checkouts kept recordings inside `node_modules`, which
+`npm ci` deletes; move them out first. Recordings are not distributed with the repository. The
 browser runner uses a separate temporary Chrome profile.
 
 With the development server running:

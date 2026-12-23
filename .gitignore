@@ -23,3 +23,6 @@ ios/capacitor-cordova-ios-plugins/
 *.ipa
 *.dSYM.zip
 *.mobileprovision
+
+# Private recordings: never commit or deploy. Kept outside node_modules so npm ci cannot erase them.
+.private-media/

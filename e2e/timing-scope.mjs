@@ -15,7 +15,7 @@ import { startTestBrowser } from "./test-browser.mjs";
 
 const argument = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:4173/";
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 const fileNames = argument("files", process.env.CLIMBIQ_BENCHMARK_FILES ?? "12.24.mov,IMG_9199.MOV").split(",").map(value => value.trim()).filter(Boolean);
 const repeats = Number(argument("repeats", "2"));
 const weakStartFile = argument("weak-start", "IMG_9075.MOV");

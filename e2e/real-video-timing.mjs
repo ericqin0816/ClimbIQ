@@ -10,7 +10,7 @@ import { analysisFailureFromOutcome, evaluateKnownVideoFailure } from "../script
 import { assessUserVideoReference, isUnverifiedReviewCursor, sourceFingerprintMatches } from "../scripts/lib/user-video-reference.mjs";
 
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 const fullWorkflow = process.argv.includes("--full");
 const disableFrameCallback = process.env.CLIMBIQ_E2E_DISABLE_FRAME_CALLBACK === "1";
 const disableVideoFrame = process.env.CLIMBIQ_E2E_DISABLE_VIDEO_FRAME === "1";

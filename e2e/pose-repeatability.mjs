@@ -18,7 +18,7 @@ const fileNames = option("files", "12.24.mov,IMG_9199.MOV")
   .split(",")
   .map(value => value.trim())
   .filter(Boolean);
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 
 if (!Number.isInteger(repeats) || repeats < 2 || repeats > 5) {
   throw new Error("--repeats must be an integer from 2 to 5.");

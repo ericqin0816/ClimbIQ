@@ -16,7 +16,7 @@ describe("secure UUID generation", () => {
 
   it("uses the secure random byte provider with its receiver and preserves all non-format bits", () => {
     const provider = {
-      getRandomValues(bytes: Uint8Array) {
+      getRandomValues(bytes: Uint8Array<ArrayBuffer>) {
         expect(this).toBe(provider);
         expect(bytes).toHaveLength(16);
         bytes.set(Array.from({ length: 16 }, (_, index) => index));
@@ -35,13 +35,13 @@ describe("secure UUID generation", () => {
 
   it("gets fresh secure bytes on every request when the native method is absent", () => {
     let call = 0;
-    const provider = { getRandomValues: vi.fn((bytes: Uint8Array) => bytes.fill(++call)) };
+    const provider = { getRandomValues: vi.fn((bytes: Uint8Array<ArrayBuffer>) => bytes.fill(++call)) };
     expect(createUUID(provider)).not.toBe(createUUID(provider));
     expect(provider.getRandomValues).toHaveBeenCalledTimes(2);
   });
 
   it("handles non-callable randomUUID properties by using secure bytes", () => {
-    const provider = { randomUUID: null, getRandomValues: (bytes: Uint8Array) => bytes.fill(255) };
+    const provider = { randomUUID: null, getRandomValues: (bytes: Uint8Array<ArrayBuffer>) => bytes.fill(255) };
     expect(createUUID(provider as unknown as Crypto)).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
   });
 

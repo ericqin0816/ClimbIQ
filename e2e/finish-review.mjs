@@ -6,8 +6,8 @@ import { readSessionLibraryJson, saveCurrentSession } from "./session-library.mj
 
 const url = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
 const disableNative = process.env.CLIMBIQ_E2E_DISABLE_VIDEO_FRAME === "1";
-const directory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
-const recoveryVideo = path.resolve(process.env.CLIMBIQ_RECOVERY_VIDEO ?? "node_modules/.climbiq-robustness/IMG_9076--control-720.mp4");
+const directory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
+const recoveryVideo = path.resolve(process.env.CLIMBIQ_RECOVERY_VIDEO ?? ".private-media/robustness/IMG_9076--control-720.mp4");
 let browser;
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const report = { appUrl: url, isGroundTruthLabel: false, disableNative };

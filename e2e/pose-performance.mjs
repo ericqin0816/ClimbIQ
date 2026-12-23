@@ -27,7 +27,7 @@ const reference = JSON.parse(await readFile(referencePath, "utf8"));
 const inputs = reference.outcomes.filter(outcome => !names.length || names.includes(outcome.fileName));
 if (!inputs.length) throw new Error("No matching reference outcomes.");
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 const chromePath = process.env.CLIMBIQ_CHROME ?? (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
 const port = Number(process.env.CLIMBIQ_E2E_PORT ?? 9341);
 const profile = path.join(tmpdir(), `climbiq-pose-performance-${Date.now()}`);

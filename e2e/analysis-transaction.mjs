@@ -19,7 +19,7 @@ import { readSessionLibraryJson } from "./session-library.mjs";
 
 const argument = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:4173/";
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 const fileName = argument("file", "IMG_9075.MOV");
 const startOffset = Number(argument("start-offset", "0"));
 const cases = argument("cases", "review,no-found").split(",");

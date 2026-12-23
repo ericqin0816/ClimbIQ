@@ -7,7 +7,7 @@ import { closeTestBrowser } from "./browser-lifecycle.mjs";
 
 // Synthetic encoded clocks, not labels for human climbing footage.
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
-const directory = path.resolve("node_modules/.climbiq-synthetic");
+const directory = path.resolve(".private-media/synthetic");
 const ffmpeg =
   process.env.CLIMBIQ_FFMPEG ??
   (process.platform === "win32"

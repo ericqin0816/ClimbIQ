@@ -4,10 +4,10 @@ import { createProtocolClient } from "./cdp-client.mjs";
 import { startTestBrowser } from "./test-browser.mjs";
 
 // Real browser interruption tests. No video pixels or user library are exported.
-const directory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const directory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
 const primary = path.join(directory, "IMG_9199.MOV");
 const replacement = path.join(directory, "IMG_9076.MOV");
-const recoveryVideo = path.resolve(process.env.CLIMBIQ_RECOVERY_VIDEO ?? "node_modules/.climbiq-robustness/IMG_9076--control-720.mp4");
+const recoveryVideo = path.resolve(process.env.CLIMBIQ_RECOVERY_VIDEO ?? ".private-media/robustness/IMG_9076--control-720.mp4");
 await Promise.all([access(primary), access(replacement)]);
 const url = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
 const stageOnly = process.argv.find(value => value.startsWith("--stage-only="))?.slice("--stage-only=".length);
