@@ -42,16 +42,16 @@ function run(command, args) {
 }
 
 /** Decode one recording to { columns, rows, times, rgb }, reusing the cache. */
-export async function loadGrid(file, { refresh = false } = {}) {
+export async function loadGrid(file, { refresh = false, columns = COLUMNS } = {}) {
   const info = await stat(file);
-  const key = createHash("sha1").update(`${file}|${info.size}|${info.mtimeMs}|${COLUMNS}|v1`).digest("hex").slice(0, 16);
+  const key = createHash("sha1").update(`${file}|${info.size}|${info.mtimeMs}|${columns}|v1`).digest("hex").slice(0, 16);
   const path = join(CACHE, `${basename(file)}-${key}.bin`);
   if (!refresh) {
     try {
       const saved = await readFile(path);
-      const [columns, rows, frames] = new Uint32Array(saved.buffer.slice(saved.byteOffset, saved.byteOffset + 12));
+      const [width, rows, frames] = new Uint32Array(saved.buffer.slice(saved.byteOffset, saved.byteOffset + 12));
       const timesAt = 16, rgbAt = timesAt + frames * 8;
-      if (saved.length === rgbAt + frames * rows * columns * 3) return {
+      if (width === columns && saved.length === rgbAt + frames * rows * columns * 3) return {
         columns, rows, source: "webcodecs",
         times: new Float64Array(saved.buffer.slice(saved.byteOffset + timesAt, saved.byteOffset + rgbAt)),
         rgb: new Uint8Array(saved.buffer, saved.byteOffset + rgbAt, frames * rows * columns * 3),
@@ -64,7 +64,7 @@ export async function loadGrid(file, { refresh = false } = {}) {
   let { width, height } = probe.streams[0];
   const rotation = probe.streams[0].side_data_list?.find(item => item.rotation != null)?.rotation ?? 0;
   if (Math.abs(rotation) % 180 === 90) [width, height] = [height, width];
-  const columns = COLUMNS, rows = Math.round(COLUMNS * height / width / 2) * 2;
+  const rows = Math.round(columns * height / width / 2) * 2;
   // showinfo reports the timestamps of exactly the frames written, so pixels and
   // times cannot drift apart when an edit list drops frames.
   const child = spawn("ffmpeg", ["-hide_banner", "-nostats", "-threads", "4", "-i", file, "-map", "0:v:0", "-fps_mode", "passthrough",

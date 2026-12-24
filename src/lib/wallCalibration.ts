@@ -106,7 +106,7 @@ export function inferAutomaticWallCalibration({
 
   const laneHint = identityZone ?? laneLightZone;
   if (!laneHint) {
-    return { confidence: "Low", reason: "Automatic wall calibration needs the selected athlete lane from start analysis." };
+    return { confidence: "Low", reason: "ClimbIQ could not tell which lane is yours." };
   }
   const hintX = clampNumber((laneHint.x1 + laneHint.x2) / 2, 0, 1);
   const hintY = clampNumber((laneHint.y1 + laneHint.y2) / 2, 0, 1);

@@ -77,7 +77,7 @@ import { associateStartLanes, startLaneId, type AnalysisLaneCandidate, type Star
 import { assessFinishLaneIdentity, clearAutomaticLaneBiomechanics, clearAutomaticLaneDependentMarkers, finishLaneEvidenceAfterScan, FINISH_LANE_SELECTION_REQUIRED } from "./lib/finishLaneIdentity";
 import { canContinueSuggestedLaneRun, clearAthleteDependentMarkers, hasFreshLaneRunContext, laneRunContextKey } from "./lib/athleteLaneContext";
 import { assessAutomaticStartBodyAudit } from "./lib/startBodyAudit";
-import { deriveAutomaticStartBodyZone, resolveAnalysisBodyZone } from "./lib/startRegion";
+import { AUTOMATIC_BODY_ZONE_LABEL, deriveAutomaticStartBodyZone, resolveAnalysisBodyZone } from "./lib/startRegion";
 import { applyTimestampAcceptance, clearMarkerTimestamp, isUserMarker, restoreUserMarkers, sanitizeTimestampSequence } from "./lib/timestampIntegrity";
 import { finishPrecisionNote, timingConfidence } from "./lib/timingEvidence";
 import { captureFrame, captureVideoPixels, clamp, hasUsableVideoMetadata, roundTime, sampleFrameAt, sampleZoneOpponentColor, seekTo, seekToFrameObservation } from "./lib/videoFrameSampler";
@@ -2123,6 +2123,26 @@ function App() {
     }
   }
 
+  /** Start beeps or horn plus a visible launch, for walls without a lane light. Null when it declines. */
+  async function estimateStart(video: HTMLVideoElement, signal: AbortSignal): Promise<{ detection: StartSignalDetectionResult; climber?: NormalizedZone } | null> {
+    const file = videoFileRef.current;
+    if (!file || new URLSearchParams(location.search).get("timing") === "cues") return null;
+    const startWindow = startWindowChosenRef.current
+      ? { start: startSearchStart, end: startSearchEnd > startSearchStart ? startSearchEnd : video.duration } : undefined;
+    try {
+      const [{ analyzeClimbEstimate }, { climbStartDetection }] = await Promise.all([
+        import("./lib/climbEstimate/analyzeClimbEstimate"), import("./lib/climbEstimate/climbStartDetection")]);
+      const estimate = await analyzeClimbEstimate(file, { signal, startWindow,
+        onProgress: stage => setAutoAnalysisStatus(stage === "listen" ? "Listening for the start beeps…" : "Checking that a climber leaves the ground after the start sound…") });
+      const detection = climbStartDetection(estimate, estimate.frameCount), climber = estimate.start?.climber;
+      return detection && { detection, climber: climber && { ...climber, id: "startBody", label: AUTOMATIC_BODY_ZONE_LABEL } };
+    } catch (error) {
+      if (signal.aborted) throw new PoseAnalysisCancelledError();
+      console.warn("Climb estimate unavailable; using the cue search instead", error);
+      return null;
+    }
+  }
+
   /** The user said which climb is theirs, so this one replaces whatever was there. */
   function takeLaneChoice(clock: LaneClock) {
     if (laneChoice && !videoAnalysisRunning) void runAutomaticAnalysis({ clock, frames: laneChoice.frames });
@@ -2255,6 +2275,22 @@ function App() {
               { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight),
                 analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
               "Automatically detected from your own start.", abortController.signal, undefined, keptFinish(ownStart));
+            return;
+          }
+          const estimate = await estimateStart(video, abortController.signal);
+          if (estimate) {
+            const { detection: estimated, climber } = estimate;
+            const acceptedStart = Math.max(0, roundTime(estimated.rawTime! + startSignalOffset));
+            startReplacementCommitted = true;
+            setAnalysisBuild(APP_BUILD);
+            acceptTimestamp("startSignal", acceptedStart, "Fused start detection", estimated.confidence,
+              { detectedRawTime: estimated.rawTime, offsetApplied: startSignalOffset, note: estimated.reason });
+            setStartResult(estimated);
+            setStartEvidenceStatus(estimated.reason);
+            await continueAutomaticAnalysisAfterStart(video, acceptedStart,
+              { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight) ?? climber,
+                analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
+              "Start estimated from the start sound.", abortController.signal, undefined, keptFinish(acceptedStart));
             return;
           }
           const laneNote = lane?.kind === "none" ? ` Lane light: ${lane.reason}` : "";
@@ -2498,7 +2534,7 @@ function App() {
       if (signal?.aborted) throw new PoseAnalysisCancelledError();
       setAutoAnalysisStatus(automaticFinish?.accepted
         ? "Start & finish analysis complete. Check the accepted times against the video. Movement, tracking, and hold splits were not run."
-        : "Start & finish analysis complete: Start is accepted; Finish still needs review. Movement, tracking, and hold splits were not run.");
+        : "Start found. The finish still needs you: find the frame where the climber hits the pad.");
       return;
     }
 
@@ -2523,7 +2559,7 @@ function App() {
     });
     if (!poseFinishBoundary.ready || poseFinishBoundary.endRawTime === undefined) {
       setAutoAnalysisStatus(
-        `Start and movement were analyzed, but COM was paused. ${poseFinishBoundary.reason} Review or set Finish Pad, then analyze center of mass.`,
+        "Start found. Set the finish, then run the full analysis again for body tracking, splits and the replay.",
       );
       return;
     }
@@ -2552,7 +2588,7 @@ function App() {
           : current);
         setRouteAlignment(null);
         setAutoAnalysisStatus(
-          `Timing finished${automaticMovementAccepted ? ", first movement was accepted" : "; first movement needs review"}, but center-of-mass and route splits were paused because the camera moved.${boundaryStatusNote} ${cameraStability.reason} Use a fixed-camera recording for trustworthy wall positions and Hold 10 timing.`,
+          `Timing finished${automaticMovementAccepted ? ", first movement was accepted" : "; first movement needs review"}, but there is no body tracking because the camera moved.${boundaryStatusNote} ${cameraStability.reason} Prop the phone up so it stays still and tracking will work.`,
         );
         return;
       }
@@ -2563,6 +2599,11 @@ function App() {
         identityZone: analysisBodyZone,
         laneLightZone: automaticFinish?.zone ?? context.analysisLightZone,
       });
+      // Without a lane light only the holds can measure the wall. The rough fallback assumes this app's usual two lanes.
+      if (automaticCalibration.calibration && !automaticCalibration.calibration.holdFit && !automaticFinish?.zone && !context.analysisLightZone) {
+        delete automaticCalibration.calibration;
+        automaticCalibration.reason = "The 20 holds could not be matched well enough to measure this wall.";
+      }
       if (automaticCalibration.calibration) {
         analysisWallCalibration = automaticCalibration.calibration;
         setBiomechanics((current) => ({
@@ -2576,7 +2617,7 @@ function App() {
           : current);
         setRouteAlignment(null);
         setAutoAnalysisStatus(
-          `Timing finished${automaticMovementAccepted ? ", first movement was accepted" : "; first movement needs review"}${automaticFinish && !automaticFinish.accepted ? `; finish is bounded at ${automaticFinish.rawTime.toFixed(3)}s and still needs frame review` : ""}, but center of mass needs a full-wall view.${boundaryStatusNote} ${automaticCalibration.reason} You can mark four lane corners below as a fallback.`,
+          `Timing finished${automaticMovementAccepted ? ", first movement was accepted" : "; first movement needs review"}${automaticFinish && !automaticFinish.accepted ? `; finish is bounded at ${automaticFinish.rawTime.toFixed(3)}s and still needs frame review` : ""}, but body tracking needs to know where the wall is.${boundaryStatusNote} ${automaticCalibration.reason} You can mark the four corners of your lane below instead.`,
         );
         return;
       }

@@ -1,5 +1,7 @@
 import type { NormalizedZone } from "../types";
 
+export const AUTOMATIC_BODY_ZONE_LABEL = "Automatic lane start-body region";
+
 /**
  * Converts a lower-wall lane-light location into a lane-local body region. This
  * keeps foreground walkers in the opposite/central lane from dominating motion
@@ -11,7 +13,7 @@ export function deriveAutomaticStartBodyZone(lightZone: NormalizedZone): Normali
   const rightLane = centerX >= 0.5;
   return {
     id: "startBody",
-    label: "Automatic lane start-body region",
+    label: AUTOMATIC_BODY_ZONE_LABEL,
     x1: rightLane ? Math.max(0.5, centerX - 0.2) : Math.max(0, centerX - 0.23),
     x2: rightLane ? Math.min(1, centerX + 0.23) : Math.min(0.5, centerX + 0.2),
     y1: Math.max(0.42, centerY - 0.34),

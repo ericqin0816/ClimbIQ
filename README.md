@@ -73,7 +73,7 @@ correcting a marker cannot turn one climb into two performances.
 
 | Result | Evidence and limits |
 | --- | --- |
-| Start and finish | The lane's own floor light, read from every frame of the video. Without a clear light, countdown audio and light changes checked against athlete motion. Weak evidence stays available for review. |
+| Start and finish | The lane's own floor light, read from every frame of the video. Without one, the start comes from the start beeps or horn plus a visible launch, and you set the finish yourself. Failing that, countdown audio and light changes checked against athlete motion. Weak evidence stays available for review. |
 | First movement | Pixel motion near the selected climber. This is not an electronic reaction-time measurement. |
 | Start → Hold 10 → Finish | Contact-defined phases, shown after the Hold 10 frame has been reviewed and accepted. A halfway height crossing is a separate estimate. |
 | Replay | The tracked body placed on a drawn wall, with a saved climb as a ghost if you choose one. Its distance off the wall is a fixed guess, not a measurement. |
