@@ -6,7 +6,7 @@ import { createProtocolClient } from "./cdp-client.mjs";
 import { closeTestBrowser } from "./browser-lifecycle.mjs";
 
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5175/";
-const videoPath = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos", "IMG_9199.MOV");
+const videoPath = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos", "IMG_9199.MOV");
 const reportPath = process.argv.find(arg => arg.startsWith("--report="))?.slice(9) ?? `test-results/worker-pointer-${Date.now()}.json`;
 const port = Number(process.env.CLIMBIQ_E2E_PORT ?? 9342);
 const chromePath = process.env.CLIMBIQ_CHROME ?? (process.platform === "win32" ? "C:/Program Files/Google/Chrome/Application/chrome.exe" : process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");

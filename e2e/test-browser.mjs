@@ -30,7 +30,7 @@ export async function startTestBrowser({
   const close = send => closing ??= (async () => {
     if (child?.pid && !exited(child)) {
       await closeTestBrowser(child, send);
-      const deadline = Date.now() + 3000;
+      const deadline = Date.now() + 15000; // Several browsers may be closing on a busy machine.
       while (!exited(child) && Date.now() < deadline) await delay(25);
       // Never remove a profile that its browser may still be writing.
       if (!exited(child)) throw new Error(`Test Chrome did not exit; its owned profile was retained at ${profile}`);

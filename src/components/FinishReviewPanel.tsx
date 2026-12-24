@@ -93,7 +93,7 @@ export default function FinishReviewPanel(props: Props) {
       {ready && closeup ? <figure className="finish-closeup">
         <img src={closeup.imageUrl} alt={props.zone ? "Marked finish pad with surrounding context at the current video frame" : "Upper finish area at the current video frame"} />
         <figcaption>{closeup.rawTime.toFixed(3)}s · {closeup.timeSource === "decoded-frame" ? "decoded frame" : "approximate cursor"} · {props.zone ? "marked area" : automatic?.target ? "automatic target · unverified" : "unverified overview"}</figcaption>
-      </figure> : <p className="muted">Pause and wait for the frame to see a synchronized close-up.</p>}
+      </figure> : <p className="muted">Pause the video to see a close-up.</p>}
       <div className="finish-review-buttons">
         <button disabled={!ready} onClick={() => markPad()}>{props.zone ? "Edit pad area" : "Mark finish pad"}</button>
         <button disabled={!ready || !props.zone} onClick={() => void rescan()}>Rescan near current frame</button>
@@ -101,14 +101,14 @@ export default function FinishReviewPanel(props: Props) {
         {props.scanning && <button onClick={props.onCancel}>Cancel finish rescan</button>}
       </div>
       <p className="finish-review-help">{!props.zone && automatic?.target
-        ? "Check that the automatic crop contains the actual pad, not a scoreboard. Mark a different area if needed. Use fixed-camera footage."
-        : "Mark the actual pad, not the scoreboard. Use a fixed-camera shot; re-mark after camera movement. A rescan inspects ±1.25 seconds without changing accepted timing."}</p>
+        ? "Check that this shows the pad, not a scoreboard. If it doesn't, mark the pad yourself."
+        : "Mark the pad, not the scoreboard. A rescan checks 1.25 seconds either side without changing accepted timing."}</p>
       {!props.zone && automatic && <p className="finish-review-help" data-automatic-finish-review>{automatic.review
         ? `Automatically located target. Approach window: ${automatic.review.start.toFixed(2)}–${automatic.review.end.toFixed(2)}s. Review required; no Finish was accepted.`
         : automatic.reason}</p>}
     </>}
     {selection && <div className="finish-pad-selection">
-      <p>Click two opposite corners around the pad, or enter percentages below. Frame: {selection.rawTime.toFixed(3)}s.</p>
+      <p>Click two opposite corners of the pad, or type percentages below. Frame at {selection.rawTime.toFixed(3)}s.</p>
       <button disabled={!ready} onClick={() => markPad(!fullSelection)}>{fullSelection ? "Zoom selection to upper wall" : "Show full frame for marking"}</button>
       <button type="button" className={`finish-pad-image${fullSelection ? " full-frame" : ""}`} aria-label="Mark a pad corner on the selection image" disabled={props.busy}
         onClick={event => {
@@ -142,7 +142,7 @@ export default function FinishReviewPanel(props: Props) {
         onClick={() => props.onJump(frame.cursorTime)} aria-label={`Inspect finish close-up at ${frame.rawTime.toFixed(3)} seconds`}>
         <img src={frame.imageUrl} alt={`Nearby finish frame ${index + 1}`} /><span>{frame.rawTime.toFixed(3)}s</span>
       </button>)}</div>
-      <p className="muted">{displayedScan.comparedFrames} compared samples · {displayedScan.nativeTimedFrames} with native frame timing. Thumbnails navigate the full video; they never accept Finish.</p>
+      <p className="muted">{displayedScan.comparedFrames} compared samples · {displayedScan.nativeTimedFrames} with native frame timing. Thumbnails move the video. They never accept a finish.</p>
     </div>}
   </div>;
 }

@@ -3,6 +3,24 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Lane clock, better tracking and a new look — 2026-12-23 (0.31.0)
+
+- Time climbs from the wall's own lane light. ClimbIQ now reads every frame and
+  fits the whole climb at once instead of searching for separate start and finish
+  flashes. On the eight private phone recordings with a known total, every result
+  is within 0.03 s. The previous version timed two of the eight without help. All
+  eight were filmed on one wall and used during development.
+- Ask which climb is yours when a video shows two climbers or several climbs.
+- Keep times you set or checked yourself when you run the analysis again.
+- Stop and say so when an official time you entered disagrees with the lane light.
+- Follow the climber with crops that move with them, and smooth the result over
+  the whole climb. Tracking now works on all eight recordings and gives a usable
+  position on 84% to 100% of the sampled frames. Default sampling is 10 frames per second instead of 5.
+- Measure the wall from the 20 known hold positions, so metres and speeds no
+  longer rely on the lane lights. The old estimate remains as the fallback.
+- Redesign the timer, results, comparison and training log.
+- Move to Vite 8, Vitest 5, TypeScript 7 and React 19.3.
+
 ## Detection and climber selection — 2026-10-23
 
 - Require chromatic support throughout Start verification and observed support

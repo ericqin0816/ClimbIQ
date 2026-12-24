@@ -15,10 +15,10 @@ export default function Hold10SecondPassPanel({ result, disabled, onReview }: {
       <span>{evidence.kind === "contact-candidate" ? "Possible contact" : evidence.kind === "height-passage" ? "Height estimate" : "Needs review"}</span>
     </div>
     <p>{evidence.kind === "contact-candidate"
-      ? `The ${evidence.hand ?? "tracked"} hand stayed near the identified Hold 10. Check the close-ups, then confirm contact in the full video.`
+      ? `The ${evidence.hand ?? "tracked"} hand stayed near the identified Hold 10. Check the frames, then confirm it in the video.`
       : evidence.kind === "height-passage"
-        ? "The hand crossed the approximate Hold 10 height. This is a review cue, not confirmed contact with the hold."
-        : "The closer scan could not confirm Hold 10. Both available estimates remain visible for review; no contact or split was accepted."}</p>
+        ? "The hand passed Hold 10 height. That is a hint, not confirmed contact with the hold."
+        : "The closer scan could not confirm Hold 10. Both estimates are here to check; no contact or split was accepted."}</p>
     <details className="hold10-detection-details">
       <summary>How this was found</summary><p>{evidence.reason}</p>
     </details>
@@ -27,7 +27,7 @@ export default function Hold10SecondPassPanel({ result, disabled, onReview }: {
       {evidence.shiftSeconds !== undefined && ` · Shift: ${evidence.shiftSeconds >= 0 ? "+" : ""}${evidence.shiftSeconds.toFixed(3)}s`}
       {evidence.sampleBracket && ` · Adjacent tracked samples: ${evidence.sampleBracket.startRawTime.toFixed(3)}–${evidence.sampleBracket.endRawTime.toFixed(3)}s`}
     </p>
-    <p className="hold10-filmstrip-explanation">Scroll through the approach and both available estimates. Extra lead-in frames provide visual context beyond the closer tracking pass. Select a frame to inspect the full video; this does not accept contact.</p>
+    <p className="hold10-filmstrip-explanation">Pick a frame to open it in the video. Nothing is accepted until you say so.</p>
     <div className="hold10-evidence-frames" role="group" aria-label="Scrollable Hold 10 context filmstrip">
       {previews.map(frame => <button type="button" key={frame.rawTime} onClickCapture={focusReviewOpener} onClick={() => onReview(frame.rawTime)} disabled={disabled}
         data-raw-time={frame.rawTime} data-timestamp-method={frame.timestampMethod ?? "seek-cursor"}

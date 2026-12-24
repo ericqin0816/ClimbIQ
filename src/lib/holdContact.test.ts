@@ -8,6 +8,7 @@ import type {
 import { buildWallCalibration } from "./wallCalibration";
 import { detectHoldContact, getHold10ContactMarker, type ContactHand } from "./holdContact";
 import { getStandardSpeedHold } from "./standardSpeedRoute";
+import { SPEED_ROUTE_BOLTS } from "./speedRouteBoltGrid";
 
 const calibration = buildWallCalibration([
   { x: 0, y: 1 },
@@ -362,6 +363,18 @@ describe("hold contact detection", () => {
       targetNearestFraction: 0,
       targetPlausibleFraction: 1,
     });
+  });
+
+  it("compares with the real neighbouring holds on a wall measured from its holds", () => {
+    // Published Hold 11 is 0.67 m from Hold 10; the diagram puts it 0.70 m away
+    // in another direction, so a hand between them must be judged by the former.
+    const measured = { ...calibration, source: "automatic-approximate" as const, holdFit: { matchedHolds: 17, neighbourHolds: 12, medianResidualMeters: 0.03 } };
+    const ten = SPEED_ROUTE_BOLTS[9].wall, eleven = SPEED_ROUTE_BOLTS[10].wall;
+    const nearEleven = { xMeters: ten.xMeters + (eleven.xMeters - ten.xMeters) * 0.62, yMeters: ten.yMeters + (eleven.yMeters - ten.yMeters) * 0.62 };
+    const result = makeResult([1, 1.1, 1.2, 1.3].map(time => frame(time, farLeft, nearEleven)));
+    const contact = detectHoldContact(result, measured, ten, { holdLabel: "Hold 10" });
+    expect(contact.detected).toBe(false);
+    expect(contact.candidates?.[0]).toMatchObject({ competingHoldId: 11, targetNearestFraction: 0 });
   });
 
   it("does not mistake a single-frame wrist landmark jump for contact", () => {

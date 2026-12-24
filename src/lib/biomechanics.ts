@@ -39,10 +39,11 @@ export interface ComEstimate<TPoint> {
 }
 
 export const DEFAULT_BIOMECHANICS_SETTINGS: BiomechanicsSettings = {
-  // On distant portrait phone footage, 5 fps gave the pose tracker enough
-  // displacement between frames to reacquire the athlete reliably (42/52
-  // usable versus 43–45/104 at 10 fps in the real-video benchmark).
-  sampleFps: 5,
+  // 5 fps was preferred while crops followed the previous pose and were lost
+  // between samples. Motion-aimed crops keep the climber at 10 fps too, which
+  // halves the holes a missed frame leaves and supports a peak speed. 15 fps
+  // measured no steadier for half as much work again (docs/pose-performance.md).
+  sampleFps: 10,
   minVisibility: 0.25,
   minMassCoverage: 0.75,
   smoothingWindowSeconds: 0.2,
@@ -81,6 +82,25 @@ export const RAW_COM_DISPLACEMENT_WARNING = "Implausible raw wall-plane displace
 export const FITTED_COM_SPEED_WARNING = "Implausible wall-plane speed; review pose and calibration.";
 export const REPEATED_COM_FRAME_WARNING = "Repeated source frame; excluded from independent COM measurements.";
 export const NONINCREASING_COM_TIME_WARNING = "Non-increasing source-frame time; excluded from COM measurements.";
+
+/** Position noise of one projected COM, measured on phone footage. */
+const COM_MEASUREMENT_SD_METERS = 0.05;
+/** Acceleration spectral density (m²/s³) at the default 0.2 s smoothing setting. */
+const COM_ACCELERATION_DENSITY = 10;
+/** Student-t shape: outliers fade out instead of dragging the trajectory. */
+const COM_RESIDUAL_FREEDOM = 4;
+/** Observed spans closer than this share one motion model. The gap itself is
+ * never given a position, a speed or a path. */
+const SMOOTHING_LINK_SECONDS = 0.6;
+const MAX_CONTINUOUS_GAP_SECONDS = 0.25;
+
+/**
+ * An inferred lane edge is uncertain by a few decimetres, and a climber whose
+ * hips swing over it is still on the wall. Hand-marked corners stay strict.
+ */
+export function wallBoundaryToleranceMeters(calibration: WallCalibration): number {
+  return calibration.source === "automatic-approximate" ? 0.35 : 1e-6;
+}
 
 /** True when a projected COM sample must not contribute to a path or speed chart. */
 export function isTrajectoryFrameExcluded(frame: BiomechanicsFrame): boolean {
@@ -160,6 +180,10 @@ export function applyTrajectoryKinematics(
   }
   const frames = Array.from(deduplicated.values()).sort((left, right) => left.rawTime - right.rawTime);
 
+  const tolerance = wallBoundaryToleranceMeters(calibration);
+  const insideWall = (point: WallPoint) =>
+    point.xMeters >= -tolerance && point.xMeters <= calibration.widthMeters + tolerance &&
+    point.yMeters >= -tolerance && point.yMeters <= calibration.heightMeters + tolerance;
   const sourceRepresentatives = new Map<number, BiomechanicsFrame>();
   for (const frame of frames) {
     const source = sanitizeSourceSampleTiming(frame.rawTime, frame).decodedFrameRawTime;
@@ -169,8 +193,7 @@ export function applyTrajectoryKinematics(
     // usable representative, not both, and never prefer invalid high mass.
     const usable = (sample: BiomechanicsFrame) => Boolean(sample.valid && sample.wallCom &&
       Number.isFinite(sample.wallCom.xMeters) && Number.isFinite(sample.wallCom.yMeters) &&
-      sample.wallCom.xMeters >= 0 && sample.wallCom.xMeters <= calibration.widthMeters &&
-      sample.wallCom.yMeters >= 0 && sample.wallCom.yMeters <= calibration.heightMeters);
+      insideWall(sample.wallCom));
     if (!previous || (usable(frame) && !usable(previous)) ||
         (usable(frame) === usable(previous) && frame.massCoverage > previous.massCoverage)) {
       if (previous) previous.warning = appendWarning(previous.warning, REPEATED_COM_FRAME_WARNING);
@@ -186,38 +209,35 @@ export function applyTrajectoryKinematics(
   }
 
   for (const frame of frames) {
-    frame.extrapolated = Boolean(frame.wallCom && (
-      frame.wallCom.xMeters < -1e-6 || frame.wallCom.xMeters > calibration.widthMeters + 1e-6 ||
-      frame.wallCom.yMeters < -1e-6 || frame.wallCom.yMeters > calibration.heightMeters + 1e-6
-    ));
+    frame.extrapolated = Boolean(frame.wallCom && !insideWall(frame.wallCom));
     if (frame.extrapolated) {
       frame.warning = appendWarning(frame.warning, "COM lies outside the calibrated wall quadrilateral.");
     }
   }
 
+  markImplausibleJumps(frames);
   const chunks = buildContinuousChunks(frames);
-  for (const chunk of chunks) {
-    // A 5 Hz sampling grid can land on source intervals such as 0.173/0.207 s.
-    // A hard 0.200 s window would then erase speed at otherwise continuous
-    // samples. Include at least one observed interval, within this already
-    // validated chunk; never enlarge a fit across a tracking gap or rejection.
-    const fittingWindow = Math.max(settings.smoothingWindowSeconds,
-      ...chunk.slice(1).map((frame, index) => sourceSampleTime(frame) - sourceSampleTime(chunk[index])));
-    for (const frame of chunk) {
-      const fittedX = localLinearFit(chunk, sourceSampleTime(frame), fittingWindow, (sample) => sample.wallCom?.xMeters);
-      const fittedY = localLinearFit(chunk, sourceSampleTime(frame), fittingWindow, (sample) => sample.wallCom?.yMeters);
-      if (fittedX && fittedY) {
-        frame.smoothedWallCom = { xMeters: fittedX.position, yMeters: fittedY.position };
-        if (fittedX.velocity !== undefined && fittedY.velocity !== undefined) {
-          const speedMps = Math.hypot(fittedX.velocity, fittedY.velocity);
-          if (speedMps > MAX_PLAUSIBLE_COM_SPEED_MPS) {
-            frame.warning = appendWarning(frame.warning, FITTED_COM_SPEED_WARNING);
-          } else {
-            frame.velocityXMps = fittedX.velocity;
-            frame.velocityYMps = fittedY.velocity;
-            frame.verticalSpeedMps = fittedY.velocity;
-            frame.speedMps = speedMps;
-          }
+  for (const span of linkChunks(chunks, frames)) {
+    const samples = span.flat();
+    const times = samples.map(sourceSampleTime);
+    const x = smoothTrajectory(times, samples.map((frame) => frame.wallCom!.xMeters), settings.smoothingWindowSeconds);
+    const y = smoothTrajectory(times, samples.map((frame) => frame.wallCom!.yMeters), settings.smoothingWindowSeconds);
+    let index = 0;
+    for (const chunk of span) {
+      for (const frame of chunk) {
+        frame.smoothedWallCom = { xMeters: x[index].position, yMeters: y[index].position };
+        const velocityXMps = x[index].velocity, velocityYMps = y[index].velocity;
+        index += 1;
+        // A lone sample has a position but no observed movement of its own.
+        if (chunk.length < 2) continue;
+        const speedMps = Math.hypot(velocityXMps, velocityYMps);
+        if (speedMps > MAX_PLAUSIBLE_COM_SPEED_MPS) {
+          frame.warning = appendWarning(frame.warning, FITTED_COM_SPEED_WARNING);
+        } else {
+          frame.velocityXMps = velocityXMps;
+          frame.velocityYMps = velocityYMps;
+          frame.verticalSpeedMps = velocityYMps;
+          frame.speedMps = speedMps;
         }
       }
     }
@@ -276,7 +296,9 @@ export function applyTrajectoryKinematics(
   ];
   if (calibration.source === "automatic-approximate") {
     warnings.push(
-      `Wall scale was inferred automatically and is approximate${calibration.reason ? `: ${calibration.reason}` : "."} Mark the four lane corners manually when precise metre and m/s values matter.`,
+      calibration.confidence === "High" && calibration.reason
+        ? `Wall scale: ${calibration.reason}`
+        : `Wall scale was inferred automatically and is approximate${calibration.reason ? `: ${calibration.reason}` : "."} Mark the four lane corners manually when precise metre and m/s values matter.`,
     );
   }
   if (detectionCoverage < 0.8) {
@@ -429,7 +451,7 @@ function buildContinuousChunks(frames: BiomechanicsFrame[]): BiomechanicsFrame[]
     if (!frame.valid || !frame.wallCom) {
       continue;
     }
-    if (frame.extrapolated) {
+    if (frame.extrapolated || frame.warning?.includes(RAW_COM_DISPLACEMENT_WARNING)) {
       current = undefined;
       continue;
     }
@@ -437,12 +459,8 @@ function buildContinuousChunks(frames: BiomechanicsFrame[]): BiomechanicsFrame[]
     const previous = current?.[current.length - 1];
     if (previous?.wallCom) {
       const elapsed = sourceSampleTime(frame) - sourceSampleTime(previous);
-      if (elapsed > 0.25) {
+      if (elapsed > MAX_CONTINUOUS_GAP_SECONDS) {
         current = undefined;
-      } else if (elapsed > 1e-9 && wallDistance(previous.wallCom, frame.wallCom) / elapsed > MAX_PLAUSIBLE_COM_SPEED_MPS) {
-        frame.warning = appendWarning(frame.warning, RAW_COM_DISPLACEMENT_WARNING);
-        current = undefined;
-        continue;
       }
     }
 
@@ -477,7 +495,7 @@ export function buildMetricChunks(frames: BiomechanicsFrame[], requireSpeed = fa
       continue;
     }
     const previous = current?.[current.length - 1];
-    if (!current || !previous || sourceSampleTime(frame) - sourceSampleTime(previous) > 0.25) {
+    if (!current || !previous || sourceSampleTime(frame) - sourceSampleTime(previous) > MAX_CONTINUOUS_GAP_SECONDS) {
       current = [frame];
       chunks.push(current);
     } else {
@@ -508,48 +526,120 @@ function peakSpeedAtObservedCadence(chunks: BiomechanicsFrame[][], requestedFps:
   return peaks.length ? Math.max(...peaks) : undefined;
 }
 
-function localLinearFit(
-  frames: BiomechanicsFrame[],
-  targetTime: number,
-  windowSeconds: number,
-  valueFor: (frame: BiomechanicsFrame) => number | undefined,
-): { position: number; velocity?: number } | undefined {
-  const window = Math.max(0.05, windowSeconds);
-  const neighbors = frames.filter((frame) => Math.abs(sourceSampleTime(frame) - targetTime) <= window + 1e-9);
-  if (!neighbors.length) {
-    return undefined;
-  }
-
-  let s0 = 0;
-  let s1 = 0;
-  let s2 = 0;
-  let t0 = 0;
-  let t1 = 0;
-  for (const frame of neighbors) {
-    const value = valueFor(frame);
-    if (value === undefined || !Number.isFinite(value)) {
-      continue;
+/**
+ * Rejects samples no climber could have reached, by keeping the longest series
+ * of mutually reachable ones. Looking both ways matters: judging each sample
+ * only against its predecessor lets one wrong pose condemn the correct ones
+ * that follow it.
+ */
+function markImplausibleJumps(frames: BiomechanicsFrame[]): void {
+  const samples = frames.filter((frame) => frame.valid && frame.wallCom && !isTrajectoryFrameExcluded(frame));
+  const length: number[] = [], before: number[] = [];
+  let best = -1;
+  samples.forEach((frame, index) => {
+    length[index] = 1;
+    before[index] = -1;
+    for (let earlier = index - 1; earlier >= 0; earlier -= 1) {
+      const elapsed = sourceSampleTime(frame) - sourceSampleTime(samples[earlier]);
+      // Two noisy positions a few milliseconds apart do not imply a sprint.
+      const reachable = wallDistance(samples[earlier].wallCom!, frame.wallCom!) <=
+        MAX_PLAUSIBLE_COM_SPEED_MPS * elapsed + 2 * COM_MEASUREMENT_SD_METERS;
+      if (reachable && length[earlier] + 1 > length[index]) {
+        length[index] = length[earlier] + 1;
+        before[index] = earlier;
+      }
     }
-    const tau = sourceSampleTime(frame) - targetTime;
-    const sigma = Math.max(window / 2, 0.025);
-    const weight = Math.exp(-0.5 * (tau / sigma) ** 2);
-    s0 += weight;
-    s1 += weight * tau;
-    s2 += weight * tau * tau;
-    t0 += weight * value;
-    t1 += weight * tau * value;
+    if (best < 0 || length[index] > length[best]) best = index;
+  });
+  const kept = new Set<BiomechanicsFrame>();
+  for (let index = best; index >= 0; index = before[index]) kept.add(samples[index]);
+  for (const frame of samples) {
+    if (!kept.has(frame)) frame.warning = appendWarning(frame.warning, RAW_COM_DISPLACEMENT_WARNING);
   }
-  if (s0 <= 0) {
-    return undefined;
+}
+
+function linkChunks(chunks: BiomechanicsFrame[][], frames: BiomechanicsFrame[]): BiomechanicsFrame[][][] {
+  // A frame without a pose is merely unseen. A rejected position is evidence
+  // that something went wrong there, so nothing is inferred across it.
+  const rejected = frames.filter((frame) => frame.wallCom && isTrajectoryFrameExcluded(frame) &&
+    !frame.warning?.includes(REPEATED_COM_FRAME_WARNING)).map(sourceSampleTime);
+  const spans: BiomechanicsFrame[][][] = [];
+  for (const chunk of chunks) {
+    const previous = spans[spans.length - 1]?.at(-1)?.at(-1);
+    const from = previous && sourceSampleTime(previous), to = sourceSampleTime(chunk[0]);
+    if (from !== undefined && to - from <= SMOOTHING_LINK_SECONDS && !rejected.some((time) => time > from && time < to)) {
+      spans[spans.length - 1].push(chunk);
+    } else {
+      spans.push([chunk]);
+    }
   }
-  const denominator = s0 * s2 - s1 * s1;
-  if (Math.abs(denominator) < 1e-12) {
-    return { position: t0 / s0 };
+  return spans;
+}
+
+/**
+ * Offline smoother: a constant-velocity Kalman filter run forwards, then a
+ * Rauch–Tung–Striebel pass backwards, so each estimate uses the whole span
+ * without lag. Residuals are treated as Student-t distributed by re-running
+ * with each sample's noise raised according to its own misfit.
+ */
+export function smoothTrajectory(
+  times: readonly number[],
+  values: readonly number[],
+  windowSeconds = DEFAULT_BIOMECHANICS_SETTINGS.smoothingWindowSeconds,
+): Array<{ position: number; velocity: number }> {
+  const variance = COM_MEASUREMENT_SD_METERS ** 2;
+  const density = COM_ACCELERATION_DENSITY * (DEFAULT_BIOMECHANICS_SETTINGS.smoothingWindowSeconds / windowSeconds) ** 3;
+  let noise = values.map(() => variance);
+  let estimate = kalmanSmooth(times, values, noise, density);
+  for (let pass = 0; pass < 4; pass += 1) {
+    noise = values.map((value, index) =>
+      variance * (COM_RESIDUAL_FREEDOM + (value - estimate[index].position) ** 2 / variance) / (COM_RESIDUAL_FREEDOM + 1));
+    estimate = kalmanSmooth(times, values, noise, density);
   }
-  return {
-    position: (s2 * t0 - s1 * t1) / denominator,
-    velocity: (s0 * t1 - s1 * t0) / denominator,
-  };
+  return estimate;
+}
+
+function kalmanSmooth(
+  times: readonly number[],
+  values: readonly number[],
+  noise: readonly number[],
+  density: number,
+): Array<{ position: number; velocity: number }> {
+  // Effectively unknown starting state: steady motion is reproduced exactly.
+  const UNKNOWN = 1e7;
+  const steps: Array<{
+    elapsed: number; priorPosition: number; priorVelocity: number; pa: number; pb: number; pc: number;
+    position: number; velocity: number; a: number; b: number; c: number;
+  }> = [];
+  let position = values[0] ?? 0, velocity = 0, a = UNKNOWN, b = 0, c = UNKNOWN;
+  values.forEach((value, index) => {
+    const elapsed = index ? times[index] - times[index - 1] : 0;
+    const priorPosition = position + elapsed * velocity, priorVelocity = velocity;
+    const pa = a + 2 * elapsed * b + elapsed * elapsed * c + density * elapsed ** 3 / 3;
+    const pb = b + elapsed * c + density * elapsed * elapsed / 2;
+    const pc = c + density * elapsed;
+    const gainPosition = pa / (pa + noise[index]), gainVelocity = pb / (pa + noise[index]);
+    const residual = value - priorPosition;
+    position = priorPosition + gainPosition * residual;
+    velocity = priorVelocity + gainVelocity * residual;
+    a = pa * noise[index] / (pa + noise[index]);
+    b = pb * noise[index] / (pa + noise[index]);
+    c = pc - gainVelocity * pb;
+    steps.push({ elapsed, priorPosition, priorVelocity, pa, pb, pc, position, velocity, a, b, c });
+  });
+  const result = steps.map((step) => ({ position: step.position, velocity: step.velocity }));
+  for (let index = steps.length - 2; index >= 0; index -= 1) {
+    const now = steps[index], next = steps[index + 1];
+    const determinant = next.pa * next.pc - next.pb * next.pb;
+    const crossA = now.a + next.elapsed * now.b, crossC = now.b + next.elapsed * now.c;
+    const dPosition = result[index + 1].position - next.priorPosition;
+    const dVelocity = result[index + 1].velocity - next.priorVelocity;
+    result[index] = {
+      position: now.position + ((crossA * next.pc - now.b * next.pb) * dPosition + (now.b * next.pa - crossA * next.pb) * dVelocity) / determinant,
+      velocity: now.velocity + ((crossC * next.pc - now.c * next.pb) * dPosition + (now.c * next.pa - crossC * next.pb) * dVelocity) / determinant,
+    };
+  }
+  return result;
 }
 
 function isFiniteLandmark(landmark: PoseLandmarkPoint): boolean {

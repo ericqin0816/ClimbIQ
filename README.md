@@ -73,7 +73,7 @@ correcting a marker cannot turn one climb into two performances.
 
 | Result | Evidence and limits |
 | --- | --- |
-| Start and finish | Countdown audio and visible timing-light changes, checked against athlete motion and camera continuity. Weak evidence stays available for review. |
+| Start and finish | The lane's own floor light, read from every frame of the video. Without a clear light, countdown audio and light changes checked against athlete motion. Weak evidence stays available for review. |
 | First movement | Pixel motion near the selected climber. This is not an electronic reaction-time measurement. |
 | Start → Hold 10 → Finish | Contact-defined phases, shown after the Hold 10 frame has been reviewed and accepted. A halfway height crossing is a separate estimate. |
 | Motion and wall sections | MediaPipe pose tracking projected onto a calibrated wall plane. Camera movement, occlusion, and uncertain geometry can make these results unavailable. |
@@ -84,9 +84,15 @@ source and distinguish automatic results, manual entries, and frame reviews.
 ## Inside the analyzer
 
 Timing and pose tracking are separate. Missing a wrist landmark cannot silently
-move an accepted start or finish. The timing pipeline searches for light changes,
-combines them with audio cues, and checks whether the selected athlete launches
-after the proposed start. Pose analysis runs within the accepted climb interval.
+move an accepted start or finish. A lane clock reads every frame and fits the
+whole climb at once: the floor light changes at the start signal, holds while the
+climber is on the wall, and changes back when they hit the pad. If a video shows
+more than one climb, ClimbIQ asks which one is yours. If it shows no clear lane
+light, an older search combines light changes with audio cues and checks that the
+selected athlete launches after the proposed start. Pose analysis runs within the
+accepted climb interval.
+
+Running the analysis again keeps any time you set or checked yourself.
 
 The implementation uses React, TypeScript, and Vite; Canvas and Web Audio handle
 local media; MediaPipe Pose Landmarker runs on-device through WebAssembly. The
@@ -101,9 +107,26 @@ missing audio, and trimming. The copies are stress tests of the same recordings,
 not additional independent climbs. Broadcasts test rejection of misleading
 cues; they are not evidence that the app times edited race footage accurately.
 
-For one recording with a user-reported **12.240 s** total, native-frame analysis
-returned **12.255 s**. That 15 ms difference is a single total-time comparison,
-not a general error bound or independent validation of either endpoint.
+The lane clock was checked against eight phone recordings of real climbs. Three
+have an official total; for the other five, the total was read by eye from the
+wall's timer display in the video.
+
+| Recording | Known total | Source | ClimbIQ |
+| --- | ---: | --- | ---: |
+| 12.24 | 12.24 s | Official | 12.241 s |
+| 12.42 | 12.42 s | Official | 12.449 s |
+| 12.96 | 12.96 s | Official | 12.965 s |
+| IMG_8903 | 11.53 s | Wall timer | 11.538 s |
+| IMG_9075 | 11.31 s | Wall timer | 11.304 s |
+| IMG_9076 | 11.31 s | Wall timer | 11.337 s |
+| IMG_9077 | 10.96 s | Wall timer | 10.968 s |
+| IMG_9199 | 10.41 s | Wall timer | 10.403 s |
+
+Every total is within 0.03 s, about one frame at 30 fps. All eight were filmed on
+one wall and were used while building the lane clock, so this shows it works
+there, not how it does at another gym. `npm run benchmark:lane-clock` repeats the
+comparison if you have the recordings, which are private and not in this
+repository.
 
 General timing accuracy has not been established. The next evaluation needs
 independently reviewed start, Hold 10, and finish labels across more cameras and

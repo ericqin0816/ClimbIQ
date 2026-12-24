@@ -39,7 +39,7 @@ export default function ComparisonPlayback({ baseline, candidate, preferredPhase
   const practicePairReady = canReplay && SIDES.every(side => verifiedPractice[side]);
   const canReplayPreferred = canReplay && preferredPhase && comparisonPlaybackRange(baseline, preferredPhase) && comparisonPlaybackRange(candidate, preferredPhase);
   const phaseLabel = phase === "bottom" ? "Bottom: start → Hold 10" : phase === "top" ? "Top: Hold 10 → finish" : "Whole attempt";
-  const playbackStatus = seeking ? "Preparing frame" : playing ? "Playing" : finished ? "Finished" : elapsed > 0 ? "Paused" : "Ready";
+  const playbackStatus = seeking ? "Preparing frame" : playing ? "Playing" : finished ? "Finished" : elapsed > 0 ? "Paused" : canReplay ? "Ready" : "Waiting for both recordings";
 
   function pause() {
     playbackActive.current = false;
@@ -192,16 +192,15 @@ export default function ComparisonPlayback({ baseline, candidate, preferredPhase
   }
 
   return <section id="comparison-replay" tabIndex={-1} className="comparison-playback" aria-label="Synchronized comparison replay">
-    <h3>Replay the section that changed</h3>
-    {!canReplay && <p>{practicePair ? "Prepare the two included practice recordings, then replay the changed phase."
-      : "Attach each original recording and confirm its attempt."}</p>}
+    <h3>Watch them side by side</h3>
+    {!canReplay && <p>{practicePair ? "Load the two practice recordings, then press replay."
+      : "Saved attempts do not keep the video. Add both recordings and tick to confirm each one."}</p>}
     <div className="comparison-replay-next">
       {practicePair && !practicePairReady && <button className="primary" disabled={seeking || SIDES.some(side => loading[side])} onClick={preparePracticePair}>Prepare practice replay</button>}
       {preferredPhase && <button className={canReplayPreferred ? "primary" : undefined} disabled={!canReplayPreferred || seeking} onClick={() => { void position(preferredPhase, 0, true); }}>Replay changed {preferredPhase} phase</button>}
       {!preferredPhase && <button className={canReplay ? "primary" : undefined} disabled={!canReplay || seeking} aria-pressed={phase === "total"} onClick={() => { void position("total", 0, true); }}>Replay whole attempt</button>}
       {(canReplay || playing || seeking) && <button disabled={!playing && !seeking} onClick={pause}>Pause comparison</button>}
-      {practicePairReady && <p role="status">Practice replay ready. Both bundled recordings are verified.</p>}
-      {!practicePair && !canReplay && <p>Attach and confirm both recordings below to enable replay.</p>}
+      {practicePairReady && <p role="status">Practice replay ready. Both recordings are verified.</p>}
     </div>
     <p className="comparison-playback-status" role="status">{phaseLabel} · {playbackStatus}</p>
     <div className={`comparison-players${canReplay ? " is-ready" : ""}`}>{SIDES.map(side => {
@@ -220,8 +219,8 @@ export default function ComparisonPlayback({ baseline, candidate, preferredPhase
             </div>
           </details>
           {loading[side] && <p role="status">Checking recording…</p>}
-          {urls[side] && (verifiedPractice[side] ? <small className="comparison-verified">Verified bundled synthetic recording</small>
-            : <label className="comparison-recording-check"><input type="checkbox" checked={confirmed[side] === true} onChange={event => { pause(); setConfirmed(value => ({ ...value, [side]: event.target.checked })); }} />This is the original recording for {sessions[side].name}</label>)}
+          {urls[side] && (verifiedPractice[side] ? <small className="comparison-verified">Verified practice recording</small>
+            : <label className="comparison-recording-check i-check"><input type="checkbox" checked={confirmed[side] === true} onChange={event => { pause(); setConfirmed(value => ({ ...value, [side]: event.target.checked })); }} /><span>This is the original recording for {sessions[side].name}</span></label>)}
         </div>
         {urls[side] && <div className="comparison-player-media" style={{ gridColumn: column }}>
           <video key={urls[side]} aria-label={`${side === "baseline" ? "Baseline" : "New attempt"} recording: ${sessions[side].name}`} ref={node => { if (node) players.current[side] = node; else delete players.current[side]; }} src={urls[side]} muted playsInline preload="auto"
@@ -239,16 +238,15 @@ export default function ComparisonPlayback({ baseline, candidate, preferredPhase
         </div>}
       </div>;
     })}</div>
-    <details className="comparison-replay-help">
-      <summary>How replay is synchronized</summary>
-      <p>Replay uses equal elapsed time from each section's entry; the faster attempt stops at its own finish. Saved summaries do not contain videos.</p>
+    <details className="comparison-replay-help i-fold">
+      <summary>How the two are lined up</summary>
+      <p>Both start together at the section's entry and run at normal speed. The shorter one stops at its own finish. Bottom and top replay need a reviewed Hold 10 in both attempts. A matching file name or length never proves it is the right recording.</p>
     </details>
     <div className="button-row">
       {preferredPhase && <button disabled={!canReplay || seeking} aria-pressed={phase === "total"} onClick={() => { void position("total", 0, true); }}>Replay whole attempt</button>}
       {(["bottom", "top"] as const).map(value => <button key={value} aria-pressed={phase === value} disabled={!canReplay || seeking || !comparisonPlaybackRange(baseline, value) || !comparisonPlaybackRange(candidate, value)} onClick={() => { void position(value, 0, true); }}>Replay {value} phase</button>)}
     </div>
-    <label>Section elapsed: {elapsed.toFixed(2)}s<input aria-label="Comparison elapsed time" type="range" min="0" max={maximum || 1} step="0.033333" value={Math.min(maximum, elapsed)} disabled={!canReplay || seeking} onChange={event => { void position(phase, Number(event.target.value), false); }} /></label>
-    <p className="muted">Bottom and top replay require a frame-reviewed Hold 10 marker in both attempts. Filename and duration matches alone never establish recording identity.</p>
-    {message && <p role="alert">{message}</p>}
+    <label className="comparison-elapsed">{elapsed.toFixed(2)}s into this section<input aria-label="Comparison elapsed time" type="range" min="0" max={maximum || 1} step="0.033333" value={Math.min(maximum, elapsed)} disabled={!canReplay || seeking} onChange={event => { void position(phase, Number(event.target.value), false); }} /></label>
+    {message && <p role="alert" className="i-error">{message}</p>}
   </section>;
 }

@@ -4,7 +4,8 @@ import type {
   WallCalibration,
   WallPoint,
 } from "../types";
-import { getStandardSpeedHold, projectWallPointToImage } from "./standardSpeedRoute";
+import { projectWallPointToImage } from "./standardSpeedRoute";
+import { holdOnWall } from "./holdPositions";
 import { projectImagePointToWall, validateWallCalibration } from "./wallCalibration";
 import type { RouteAlignmentResult } from "./routeAlignment";
 import { withinContactProjectionBounds, type ObservedRouteHold } from "./holdContact";
@@ -23,7 +24,8 @@ interface Hold10TargetBase {
   imagePoint?: NormalizedPoint;
   /** User-facing explanation of how this target was selected. */
   reason: string;
-  /** Direct visible centers only; never fitted guesses for hidden holds. */
+  /** Visible centers, plus holds placed by a wall that was measured from its
+   * holds. Never fitted guesses from an estimated wall. */
   observedRouteHolds?: readonly ObservedRouteHold[];
   /** A small registered side-edge correction used only for contact review, never COM metrics. */
   allowApproximateEdgeProjection?: boolean;
@@ -46,7 +48,13 @@ export interface VisuallyAlignedHold10Target extends Hold10TargetBase {
   imagePoint: NormalizedPoint;
 }
 
-export type Hold10TargetResolution = ManualHold10Target | VisuallyAlignedHold10Target | TemplateHold10Target;
+/** Hold 10 itself was not seen, but the wall was measured from its other holds. */
+export interface WallScaleHold10Target extends Hold10TargetBase {
+  source: "wall-scale";
+  imagePoint: NormalizedPoint;
+}
+
+export type Hold10TargetResolution = ManualHold10Target | VisuallyAlignedHold10Target | WallScaleHold10Target | TemplateHold10Target;
 
 export interface ResolveHold10TargetOptions {
   /** Runtime validation is intentional because imported sessions may be malformed. */
@@ -54,8 +62,6 @@ export interface ResolveHold10TargetOptions {
   calibration?: WallCalibration;
   visualAlignment?: RouteAlignmentResult | null;
 }
-
-const TEMPLATE_HOLD_10 = getStandardSpeedHold(10);
 
 /**
  * Resolves one safe Hold 10 target for contact detection and video overlays.
@@ -145,6 +151,14 @@ function alignedOrTemplateTarget(
       insideNormalizedFrame(imagePoint) && calibration && withinContactProjectionBounds(wallTarget, calibration, edgeProjection)) {
     const observedRouteHolds = observedRouteNeighborhood(visualAlignment, calibration, edgeProjection);
     if (edgeProjection && !observedRouteHolds?.some(hold => hold.id === 10)) return templateTarget(fallbackReason, templateReason, calibration);
+    if (visualAlignment.hold10Projected) return {
+      holdId: 10,
+      source: "wall-scale",
+      imagePoint: { ...imagePoint },
+      wallTarget: { ...wallTarget },
+      observedRouteHolds,
+      reason: `Hold 10 was not seen directly. It is placed by the wall scale, which was measured from the other holds. ${visualAlignment.reason}`,
+    };
     return {
       holdId: 10,
       source: "visual-alignment",
@@ -162,9 +176,10 @@ function observedRouteNeighborhood(alignment: RouteAlignmentResult, calibration:
   const validation = validateWallCalibration(calibration);
   if (!validation.valid || !validation.matrix) return undefined;
   const observed = alignment.holds.flatMap(hold => {
-    if (!hold.observedImage || !insideNormalizedFrame(hold.observedImage)) return [];
+    const image = hold.observedImage ?? (hold.projected ? hold.image : undefined);
+    if (!image || !insideNormalizedFrame(image)) return [];
     try {
-      const wall = projectImagePointToWall(hold.observedImage, validation.matrix!);
+      const wall = projectImagePointToWall(image, validation.matrix!);
       return withinContactProjectionBounds(wall, calibration, allowApproximateEdgeProjection) ? [{ id: hold.holdId, wall }] : [];
     } catch { return []; }
   });
@@ -213,11 +228,12 @@ function templateTarget(
   reason: string,
   calibration?: WallCalibration,
 ): TemplateHold10Target {
+  const wallTarget = holdOnWall(10, calibration);
   let imagePoint: NormalizedPoint | undefined;
   const validation = validateWallCalibration(calibration);
   if (calibration && validation.valid) {
     try {
-      const projected = projectWallPointToImage(TEMPLATE_HOLD_10.wall, calibration);
+      const projected = projectWallPointToImage(wallTarget, calibration);
       if (insideNormalizedFrame(projected)) {
         imagePoint = projected;
       }
@@ -230,7 +246,7 @@ function templateTarget(
     holdId: 10,
     source: "standard-template",
     fallbackReason,
-    wallTarget: { ...TEMPLATE_HOLD_10.wall },
+    wallTarget: { ...wallTarget },
     imagePoint,
     reason,
   };

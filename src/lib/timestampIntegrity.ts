@@ -221,6 +221,17 @@ export function timestampAcceptanceAudit(marker: TimestampMarker) {
     isGroundTruthLabel: false };
 }
 
+/** Markers the user set or checked themselves; a rerun must not replace them. */
+export function isUserMarker(marker: TimestampMarker | undefined): marker is TimestampMarker & { rawTime: number } {
+  return Boolean(marker) && marker!.rawTime !== null && timestampAcceptanceAudit(marker!).userAccepted;
+}
+
+/** Put the user's own markers back after an automatic rerun replaced Start. */
+export function restoreUserMarkers(current: TimestampMarker[], previous: TimestampMarker[], durationSeconds?: number): TimestampMarker[] {
+  const kept = new Map(previous.filter(marker => marker.id !== "startSignal" && isUserMarker(marker)).map(marker => [marker.id, marker]));
+  return kept.size ? sanitizeTimestampSequence(current.map(marker => kept.get(marker.id) ?? marker), durationSeconds) : current;
+}
+
 function finiteInVideo(value: unknown, durationSeconds?: number): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
   if (durationSeconds !== undefined && value > durationSeconds + 0.001) return undefined;

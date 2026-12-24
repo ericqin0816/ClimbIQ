@@ -8,6 +8,8 @@ import type {
   WallPoint,
 } from "../types";
 
+import { fitWallToHolds } from "./wallHoldCalibration";
+
 export type HomographyMatrix = [number, number, number, number, number, number, number, number, number];
 
 export interface CalibrationValidation {
@@ -24,6 +26,8 @@ export interface AutomaticWallCalibrationDiagnostics {
   /** Fraction of the proposed lane interior that still looks like wall surface. */
   wallSurfaceSupport?: number;
   selectedLane: "left" | "right";
+  /** Present when the holds themselves measured the wall. */
+  holdFit?: { matchedHolds: number; neighbourHolds: number; medianResidualMeters: number };
 }
 
 export interface AutomaticWallCalibrationResult {
@@ -79,7 +83,8 @@ export function buildWallCalibration(
 }
 
 /**
- * Infers an approximate 3 m lane from a fixed-camera video frame. Timing
+ * Measures the lane from its climbing holds when enough of them are visible.
+ * Otherwise infers an approximate 3 m lane from a fixed-camera frame. Timing
  * lights anchor the top, the wall-to-mat luminance step anchors the bottom,
  * and the accepted athlete region chooses one half of the two-lane wall.
  * Manual four-corner calibration remains the higher-accuracy metric option.
@@ -104,6 +109,10 @@ export function inferAutomaticWallCalibration({
     return { confidence: "Low", reason: "Automatic wall calibration needs the selected athlete lane from start analysis." };
   }
   const hintX = clampNumber((laneHint.x1 + laneHint.x2) / 2, 0, 1);
+  const hintY = clampNumber((laneHint.y1 + laneHint.y2) / 2, 0, 1);
+  const measured = calibrateFromHolds(imageData, frameRawTime, { x: hintX, y: hintY });
+  if (measured) return measured;
+
   const markers = detectUpperTimingLights(data, width, height);
   const bottomEdge = detectWallMatBoundary(data, width, height);
   if (markers.support < 6) {
@@ -165,6 +174,23 @@ export function inferAutomaticWallCalibration({
     ? fullTopCenter
     : fullTopCenter + fullTopWidth / 2;
 
+  // A misread divider can place the lane beside the climber it was chosen for.
+  const hintProgress = clampNumber((bottomY - hintY) / verticalSpan, 0, 1);
+  const laneLeft = bottomLeft + (topLeft - bottomLeft) * hintProgress, laneRight = bottomRight + (topRight - bottomRight) * hintProgress;
+  if (hintX < laneLeft || hintX > laneRight) {
+    return {
+      confidence: "Low",
+      reason: "The proposed lane does not contain the selected climber. Mark the four lane corners manually.",
+      diagnostics: {
+        topY: roundMetric(topY),
+        bottomY: roundMetric(bottomY),
+        topMarkerSupport: markers.support,
+        bottomEdgeContrast: roundMetric(bottomEdge.contrast),
+        selectedLane,
+      },
+    };
+  }
+
   const inferredCorners = {
     bottomLeft: { x: bottomLeft, y: bottomY },
     bottomRight: { x: bottomRight, y: bottomY },
@@ -223,6 +249,39 @@ export function inferAutomaticWallCalibration({
       bottomEdgeContrast: roundMetric(bottomEdge.contrast),
       wallSurfaceSupport: roundMetric(wallSurfaceSupport),
       selectedLane,
+    },
+  };
+}
+
+function calibrateFromHolds(
+  imageData: InferAutomaticWallCalibrationOptions["imageData"],
+  frameRawTime: number,
+  laneHint: NormalizedPoint,
+): AutomaticWallCalibrationResult | undefined {
+  const fit = fitWallToHolds(imageData, laneHint);
+  if ("refused" in fit) return undefined;
+  const calibration = buildWallCalibration(WALL_CORNER_TEMPLATE.map(({ wall }) => {
+    const point = projectImagePointToWall({ x: wall.xMeters, y: wall.yMeters }, fit.wallToImage);
+    return { x: point.xMeters, y: point.yMeters };
+  }), frameRawTime, true);
+  const confidence: Confidence = fit.matchedHolds >= 12 && fit.medianResidualMeters <= 0.04 ? "High" : "Medium";
+  calibration.source = "automatic-approximate";
+  calibration.confidence = confidence;
+  calibration.reason = `Measured from ${fit.matchedHolds} of 20 holds in this lane${fit.neighbourHolds ? ` and ${fit.neighbourHolds} in the lane beside it` : ""}, which agree to about ${Math.max(1, Math.round(fit.medianResidualMeters * 100))} cm.`;
+  calibration.holdFit = { matchedHolds: fit.matchedHolds, neighbourHolds: fit.neighbourHolds, medianResidualMeters: roundMetric(fit.medianResidualMeters) };
+  if (!validateWallCalibration(calibration).valid) return undefined;
+  const ys = calibration.corners.map(corner => corner.image.y);
+  return {
+    calibration,
+    confidence,
+    reason: calibration.reason,
+    diagnostics: {
+      topY: roundMetric(Math.min(...ys)),
+      bottomY: roundMetric(Math.max(...ys)),
+      topMarkerSupport: 0,
+      bottomEdgeContrast: 0,
+      selectedLane: fit.selectedLane,
+      holdFit: calibration.holdFit,
     },
   };
 }
@@ -312,7 +371,10 @@ export function validateWallCalibration(calibration?: WallCalibration): Calibrat
   }
 
   const points = ordered.map((corner) => corner.image);
-  if (points.some((point) => !isFiniteNormalizedPoint(point))) {
+  // Nobody can click outside the picture, but holds measure a wall whose foot
+  // or side edge is just out of view.
+  const outside = calibration.source === "automatic-approximate" ? 0.35 : 0;
+  if (points.some((point) => !isFiniteNormalizedPoint(point, outside))) {
     return { valid: false, error: "Every calibration point must be inside the video frame." };
   }
 
@@ -600,9 +662,9 @@ function solveLinearSystem(augmented: number[][]): number[] {
   return matrix.map((row) => row[size]);
 }
 
-function isFiniteNormalizedPoint(point: NormalizedPoint): boolean {
+function isFiniteNormalizedPoint(point: NormalizedPoint, margin = 0): boolean {
   return Number.isFinite(point.x) && Number.isFinite(point.y) &&
-    point.x >= 0 && point.x <= 1 && point.y >= 0 && point.y <= 1;
+    point.x >= -margin && point.x <= 1 + margin && point.y >= -margin && point.y <= 1 + margin;
 }
 
 function distance(left: NormalizedPoint, right: NormalizedPoint): number {

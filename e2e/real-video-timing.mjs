@@ -10,7 +10,8 @@ import { analysisFailureFromOutcome, evaluateKnownVideoFailure } from "../script
 import { assessUserVideoReference, isUnverifiedReviewCursor, sourceFingerprintMatches } from "../scripts/lib/user-video-reference.mjs";
 
 const appUrl = process.env.CLIMBIQ_E2E_URL ?? "http://127.0.0.1:5173/";
-const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? "node_modules/.climbiq-private-videos");
+const videoDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? ".private-media/private-videos");
+const cueSearchOnly = new URL(appUrl).searchParams.get("timing") === "cues";
 const fullWorkflow = process.argv.includes("--full");
 const disableFrameCallback = process.env.CLIMBIQ_E2E_DISABLE_FRAME_CALLBACK === "1";
 const disableVideoFrame = process.env.CLIMBIQ_E2E_DISABLE_VIDEO_FRAME === "1";
@@ -121,7 +122,7 @@ async function runTiming(protocol, fileName) {
   if (rejectAnalysisAudioRate) await evaluate("window.__climbiqAudioContextRequests = []");
   if (poseFps !== undefined) {
     await evaluate(`(() => {
-      const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.textContent.includes('5 fps')));
+      const select = [...document.querySelectorAll('select')].find(s => [...s.options].some(o => o.textContent.includes('5 per second')));
       if (!select) throw new Error('Pose sampling control was not found.');
       select.value = ${JSON.stringify(String(poseFps))};
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -239,6 +240,7 @@ async function captureDatasetExport(evaluate) {
 }
 
 async function verifySavedWorkflow({ evaluate, send }) {
+  await waitUntil(evaluate, `![...document.querySelectorAll('p')].some(p => p.textContent.includes('Preparing Hold 10 frames'))`, 10000, "Hold 10 close-up panel");
   const secondPass = await evaluate(`(() => {
     const panel = document.querySelector('.hold10-second-pass');
     const marker = [...document.querySelectorAll('tbody tr')].find(r => r.firstElementChild?.textContent.trim() === 'Hold 10');
@@ -287,7 +289,7 @@ async function verifySavedWorkflow({ evaluate, send }) {
   }
   if (hasFinish) {
     const precisionNote = await evaluate(`document.querySelector('.timing-precision-note')?.textContent ?? ''`);
-    if (!precisionNote.includes('accuracy bound')) throw new Error('Accepted timing lacks an explicit precision limitation.');
+    if (!/accuracy/.test(precisionNote)) throw new Error('Accepted timing lacks an explicit precision limitation.');
   }
   if (savedNativeFrames && (sourceFrameTimingAudit?.nativeTimingFrames !== savedNativeFrames || sourceFrameTimingAudit?.isEventAccuracyBound !== false)) {
     throw new Error('Dataset export lost native sampled-frame timing or mislabeled it as event accuracy.');
@@ -497,6 +499,7 @@ async function main() {
   const expectations = JSON.parse(await readFile(new URL("../benchmarks/real-video-results.json", import.meta.url), "utf8"));
   const publicResearch = JSON.parse(await readFile(new URL("../benchmarks/public-broadcast-results.json", import.meta.url), "utf8"));
   const knownFailures = JSON.parse(await readFile(new URL("../benchmarks/known-video-failures.json", import.meta.url), "utf8"));
+  const labeledClimbs = JSON.parse(await readFile(new URL("../benchmarks/labeled-climbs.json", import.meta.url), "utf8"));
   const userReferences = JSON.parse(await readFile(new URL("../benchmarks/user-reported-references.json", import.meta.url), "utf8"));
   const privateTrials = expectations.trials ?? [];
   const expectedById = new Map([
@@ -522,6 +525,11 @@ async function main() {
     for (const fileName of files) outcomes.push(await runTiming(protocol, fileName));
     const assertions = outcomes.map((outcome) => {
       const expected = expectedById.get(outcome.fileName);
+      // A known total outranks the 2026-09-05 detector observations, which
+      // pinned refusals and wrong endpoints as if they were correct.
+      const climb = labeledClimbs.clips.find(clip => clip.file === outcome.fileName);
+      const total = climb?.label ?? climb?.visualTotal;
+      if (total != null && !cueSearchOnly) return validateLabeledTotal(outcome, total, climb.label != null ? "official-total" : "wall-timer-total");
       return validateOutcome(outcome, expected?.trial, expected?.baselineStatus);
     });
     const failures = assertions.flatMap((assertion) => assertion.errors.map((error) => `${assertion.fileName}: ${error}`));
@@ -559,6 +567,16 @@ async function main() {
   } finally {
     try { await browser.close(protocol.send); } finally { protocol.socket.close(); }
   }
+}
+
+/** The app must time this climb by itself, within about a frame and a half at 30 fps. */
+function validateLabeledTotal(outcome, total, baselineStatus) {
+  const errors = outcome.workflow?.error ? [`Full workflow: ${outcome.workflow.error}`] : [];
+  const measured = parseTime(outcome.finish?.climbTime);
+  if (measured === null) errors.push(`No total was measured; the known total is ${total.toFixed(2)}s.`);
+  else if (Math.abs(measured - total) > 0.05) errors.push(`Measured ${measured.toFixed(3)}s; the known total is ${total.toFixed(2)}s.`);
+  return { fileName: outcome.fileName, baselineStatus, errors, observations: [{ kind: "total", knownSeconds: total, measuredSeconds: measured,
+    errorSeconds: measured === null ? null : Number((measured - total).toFixed(3)) }] };
 }
 
 function validateOutcome(outcome, expected, baselineStatus = "unbaselined") {

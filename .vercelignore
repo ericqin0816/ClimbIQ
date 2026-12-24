@@ -4,3 +4,5 @@ dist
 *.log
 tsconfig.tsbuildinfo
 .env*
+.private-media
+test-results

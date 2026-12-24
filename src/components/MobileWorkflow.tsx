@@ -10,11 +10,14 @@ export interface MobileWorkflowProps {
   savedCount: number;
 }
 
-export type NextStepStage = "waiting" | "loading" | "ready" | "analyzing" | "review-start" | "review-finish" | "select-climber" | "preparing-climber" | "results";
+export type NextStepStage = "waiting" | "loading" | "ready" | "analyzing" | "tracking" | "review-start" | "review-finish" | "select-climber" | "preparing-climber" | "results";
 
 export interface NextStepCardProps {
   stage: NextStepStage;
   status?: string;
+  /** Raw video time of an automatic start that still needs a look. */
+  suggestedStart?: number;
+  children?: ReactNode;
   onAnalyze?: () => void;
   onReview?: () => void;
   onChooseVideo?: () => void;
@@ -29,18 +32,18 @@ type WorkflowDestination = "upload" | "video-review" | "results" | "saved-attemp
 const DESTINATIONS: ReadonlyArray<{ id: WorkflowDestination; label: string; icon: ReactNode }> = [
   {
     id: "upload",
-    label: "Analyze",
+    label: "Time",
     icon: <><path d="M12 16V4m-4 4 4-4 4 4" /><path d="M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5" /></>,
   },
   {
     id: "video-review",
     label: "Review",
-    icon: <><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><path d="m10 9 5 3-5 3Z" /></>,
+    icon: <><rect x="3.5" y="4.5" width="17" height="15" /><path d="m10 9 5 3-5 3Z" /></>,
   },
   {
     id: "results",
     label: "Results",
-    icon: <><path d="M5 20V10m7 10V4m7 16v-7" /><path d="M3 20h18" /></>,
+    icon: <><path d="M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm0-12v4.5l3 2" /><path d="M9.5 2.5h5" /></>,
   },
   {
     id: "saved-attempts",
@@ -62,6 +65,7 @@ export function MobileWorkflow({ hasVideo, hasResults, analysisRunning, savedCou
       if (!media.matches) return;
 
       const readingLine = Math.min(window.innerHeight * 0.25, 160);
+      // Sections nest inside #upload, so a tie goes to the more specific one.
       let nearest: { id: WorkflowDestination; distance: number } | undefined;
       for (const destination of DESTINATIONS) {
         if (destination.id === "video-review" && (!hasVideo || analysisRunning)) continue;
@@ -74,7 +78,7 @@ export function MobileWorkflow({ hasVideo, hasResults, analysisRunning, savedCou
           : readingLine > rect.bottom
             ? readingLine - rect.bottom
             : 0;
-        if (!nearest || distance < nearest.distance) nearest = { id: destination.id, distance };
+        if (!nearest || distance <= nearest.distance) nearest = { id: destination.id, distance };
       }
       if (nearest) setActiveDestination(nearest.id);
     }
@@ -131,76 +135,50 @@ export function MobileWorkflow({ hasVideo, hasResults, analysisRunning, savedCou
   );
 }
 
-const STEP_COPY: Record<NextStepStage, { number: string; label: string; title: string; description: string }> = {
-  waiting: {
-    number: "01", label: "Choose a recording", title: "One run. A clearer picture.",
-    description: "Choose a speed-climbing recording to start. Keep the full lane, start signal, and finish in view.",
-  },
-  loading: {
-    number: "01", label: "Opening your recording", title: "Reading the video details.",
-    description: "The recording needs to finish loading before analysis or frame review is available.",
-  },
-  ready: {
-    number: "02", label: "Analyze your run", title: "Your recording is ready.",
-    description: "Find timing and movement on your device. Keep ClimbIQ open while the analysis runs.",
-  },
-  analyzing: {
-    number: "02", label: "Analysis in progress", title: "Reading your run.",
-    description: "Keep ClimbIQ open and your screen awake. Longer recordings take more time to process.",
-  },
-  "review-start": {
-    number: "03", label: "Check the start", title: "Confirm the first signal.",
-    description: "The start needs a closer look. Step through the suggested frame and accept it only when it matches the video.",
-  },
-  "review-finish": {
-    number: "03", label: "Check the finish", title: "Confirm the finish frame.",
-    description: "Check the visible finish contact or signal before using the total time. You can adjust it frame by frame.",
-  },
-  "select-climber": {
-    number: "03", label: "Choose your climber", title: "Two lane regions need a choice.",
-    description: "Start is accepted. Select your climber in the Start frame before running lane-specific analysis, or review Finish manually.",
-  },
-  "preparing-climber": {
-    number: "03", label: "Opening climber setup", title: "Opening the Start frame.",
-    description: "Wait for the recording's frame before marking your climber.",
-  },
-  results: {
-    number: "04", label: "Keep your progress", title: "Review it. Save it. Compare it.",
-    description: "Check your timing against the video, then save this attempt to compare with your next run.",
-  },
+const STEP_COPY: Record<NextStepStage, { title: string; description: string }> = {
+  waiting: { title: "Pick a video.", description: "One climb, with the whole lane in view." },
+  loading: { title: "Opening your video", description: "This takes a moment for long clips." },
+  ready: { title: "Ready to time.", description: "Full analysis finds your time, splits and body movement. Start & finish only is quicker." },
+  analyzing: { title: "Reading your climb", description: "Keep ClimbIQ open until it finishes." },
+  tracking: { title: "Your time is in.", description: "Now following your body up the wall. Cancel any time and the clock stays." },
+  "review-start": { title: "Check the start.", description: "Step to the frame where the start signal goes, then accept it." },
+  "review-finish": { title: "Check the finish.", description: "Find the frame where the climber hits the pad. The clock stops when you accept it." },
+  "select-climber": { title: "Which climber is yours?", description: "Start is accepted, but two lanes could be yours. Mark your climber, or set the finish yourself." },
+  "preparing-climber": { title: "Opening the start frame", description: "You can mark your climber in a moment." },
+  results: { title: "Keep this one?", description: "Save it to compare with your next run." },
 };
 
-export function NextStepCard({ stage, status, onAnalyze, onReview, onChooseVideo, onCancel, onSelectClimber, saved = false, canCompare = false }: NextStepCardProps) {
-  const copy = stage === "results" && saved ? {
-    number: "04", label: "Saved on this device", title: canCompare ? "See which section changed." : "Ready for your next attempt.",
-    description: canCompare ? "Compare accepted timing and reviewed sections, then replay the change."
-      : "Open another recording, review its timing, and save it to build a comparison.",
-  } : STEP_COPY[stage];
+export function NextStepCard({ stage, status, suggestedStart, onAnalyze, onReview, onChooseVideo, onCancel, onSelectClimber, saved = false, canCompare = false, children }: NextStepCardProps) {
+  const copy = stage === "results" && saved
+    ? { title: "Saved on this device.", description: canCompare ? "See where you gained or lost time." : "Time another run to compare it with this one." }
+    : STEP_COPY[stage];
+  const reviewing = stage === "review-start" || stage === "review-finish";
   const action = stage === "waiting" && onChooseVideo
     ? { label: "Choose a video", onClick: onChooseVideo }
     : stage === "ready" && onAnalyze
       ? { label: "Analyze this run", onClick: onAnalyze }
+      : stage === "results" && saved && !canCompare && onChooseVideo
+        ? { label: "Time another run", onClick: onChooseVideo }
       : stage === "select-climber" && onSelectClimber
         ? { label: "Select climber", onClick: onSelectClimber }
-        : (stage === "review-start" || stage === "review-finish") && onReview
-        ? { label: stage === "review-start" ? "Review start" : "Review finish", onClick: onReview }
-        : undefined;
+        : reviewing && onReview
+          ? { label: stage === "review-finish" ? "Review finish" : suggestedStart === undefined ? "Review start" : `Review suggested start (${suggestedStart.toFixed(3)}s)`, onClick: onReview }
+          : undefined;
 
   return (
     <section className={`next-step-card next-step-${stage}`} aria-label="Your next step">
-      <div className="next-step-number" aria-hidden="true">{copy.number}</div>
-      <div className="next-step-content">
-        <p className="next-step-label">{copy.label}</p>
-        <h2>{copy.title}</h2>
-        <p className="next-step-description">{copy.description}</p>
-        {status ? <p className="next-step-status" role="status">{status}</p> : null}
+      <h2>{copy.title}</h2>
+      <p className="next-step-description">{copy.description}</p>
+      {status ? <p className="next-step-status" role="status">{status}</p> : null}
+      <div className="next-step-actions">
+        {action ? <button type="button" className="primary next-step-action" onClickCapture={reviewing ? focusReviewOpener : undefined} onClick={action.onClick}>{action.label}</button> : null}
+        {stage === "select-climber" && onReview ? <button type="button" onClickCapture={focusReviewOpener} onClick={onReview}>Review finish</button> : null}
+        {stage === "analyzing" && onCancel ? <button type="button" onClick={onCancel}>Cancel analysis</button> : null}
+        {stage === "preparing-climber" && onCancel ? <button type="button" onClick={onCancel}>Cancel opening frame</button> : null}
+        {stage === "results" && (!saved || canCompare) ? <a className="button-link primary next-step-action" href={saved ? "#attempt-comparison" : "#save-analysis"}>
+          {saved ? "Compare saved attempts" : "Save this attempt"}</a> : null}
+        {children}
       </div>
-      {action ? <button type="button" className="next-step-action" onClickCapture={stage === "review-start" || stage === "review-finish" ? focusReviewOpener : undefined} onClick={action.onClick}>{action.label}<span aria-hidden="true">→</span></button> : null}
-      {stage === "select-climber" && onReview ? <button type="button" className="next-step-cancel" onClickCapture={focusReviewOpener} onClick={onReview}>Review finish</button> : null}
-      {stage === "analyzing" && onCancel ? <button type="button" className="next-step-cancel" onClick={onCancel}>Cancel analysis</button> : null}
-      {stage === "preparing-climber" && onCancel ? <button type="button" className="next-step-cancel" onClick={onCancel}>Cancel opening frame</button> : null}
-      {stage === "results" ? <a className="next-step-action" href={saved ? canCompare ? "#attempt-comparison" : "#upload" : "#save-analysis"}>
-        {saved ? canCompare ? "Compare saved attempts" : "Open another recording" : "Save this attempt"}<span aria-hidden="true">→</span></a> : null}
     </section>
   );
 }

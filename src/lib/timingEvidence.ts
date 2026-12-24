@@ -37,7 +37,7 @@ export function finishPrecisionNote(finish: TimingMarker): string {
   const interval = sanitizeObservationInterval(finish.observationIntervalSeconds);
   return interval === undefined
     ? "Video timing precision is unverified. Decimal places and detection confidence are not an accuracy bound."
-    : `Finish observation interval: about ${Math.round(interval * 1000)} ms. Detection confidence is not a timing-accuracy bound.`;
+    : `The finish falls between two video frames about ${Math.round(interval * 1000)} ms apart. Confidence is not a guarantee of accuracy.`;
 }
 
 /** Conservative comparison policy for two event boundaries, not a confidence interval. */

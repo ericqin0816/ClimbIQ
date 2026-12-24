@@ -26,6 +26,16 @@ describe("Hold 10 height review estimate", () => {
     expect(estimate.reason).toContain("Review the frame");
   });
 
+  it("looks for Hold 10 at its published height on a wall measured from its holds", () => {
+    const frames = makeResult([frame(4.8, 7.3), frame(4.9, 7.6), frame(5, 7.75), frame(5.1, 7.9), frame(5.2, 8), frame(5.3, 8.1)]);
+    const measured = { ...calibration, source: "automatic-approximate" as const, holdFit: { matchedHolds: 17, neighbourHolds: 12, medianResidualMeters: 0.03 } };
+    const estimate = estimateHold10HeightPassage(frames, measured);
+    expect(estimate).toMatchObject({ detected: true, confidence: "Low" });
+    expect(estimate.rawTime).toBeCloseTo(5.04, 2);
+    // The same hand never reaches the diagram's 8.33 m on other calibrations.
+    expect(estimateHold10HeightPassage(frames, calibration).detected).toBe(false);
+  });
+
   it("does not invent a crossing when tracking begins above Hold 10", () => {
     const estimate = estimateHold10HeightPassage(makeResult([
       frame(5, 8.7),

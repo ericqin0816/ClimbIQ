@@ -11,8 +11,10 @@ import type {
   WallCalibration,
 } from "../types";
 import { isTrajectoryFrameExcluded } from "../lib/biomechanics";
-import { sourceSampleTime } from "../lib/sourceSampleTiming";
-import { chartMetricChunks, describeSpeedTrace, WALL_PLOT, wallPlotX, wallPlotY } from "../lib/biomechanicsPresentation";
+import { bandLabel, chartMetricChunks, describeRunLead, describeWallPace, formatMeters, holdLevel, type WallPace } from "../lib/biomechanicsPresentation";
+import { SpeedTimeChart } from "./insights/SpeedTimeChart";
+import { WallPaceChart } from "./insights/WallPaceChart";
+import "./insights/insights.css";
 import "./BiomechanicsCharts.css";
 import { analyzePoseVideo, PoseAnalysisCancelledError, type PoseAnalysisProgress } from "../lib/poseAnalysis";
 import { selectBiomechanicsResultCoveringRange } from "../lib/biomechanicsFreshness";
@@ -28,7 +30,6 @@ import {
 } from "../lib/wallCalibration";
 import {
   analyzeRouteSplits,
-  type RouteSectionSplit,
   type RouteSplitAnalysis,
 } from "../lib/routeSplits";
 import { projectStandardSpeedRouteToImage } from "../lib/standardSpeedRoute";
@@ -99,6 +100,10 @@ export function BiomechanicsPanel({
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [showCalibrationEditor, setShowCalibrationEditor] = useState(!session.calibration);
+  const [setupOpen, setSetupOpen] = useState(!session.result);
+  const setupRef = useRef<HTMLDetailsElement>(null);
+  const resultsRef = useRef<HTMLHeadingElement>(null);
+  const revealResults = useRef(false);
   const cancelledRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const identityZoneRef = useRef(identityZone);
@@ -171,6 +176,20 @@ export function BiomechanicsPanel({
     setShowCalibrationEditor(!calibrationReady);
   }, [calibrationReady, session.calibration?.frameRawTime]);
 
+  const showingResult = Boolean(visibleResult && !resultStale);
+  useEffect(() => {
+    if (!showingResult) { setSetupOpen(true); return; }
+    // Automatic results tuck the setup away. Someone working in it keeps it open.
+    if (!revealResults.current && !setupRef.current?.contains(document.activeElement)) setSetupOpen(false);
+  }, [showingResult]);
+  useEffect(() => {
+    if (running || !revealResults.current) return;
+    revealResults.current = false;
+    if (!showingResult) return;
+    setSetupOpen(false);
+    resultsRef.current?.focus();
+  }, [running, showingResult]);
+
   function captureCalibrationFrame() {
     const video = videoRef.current;
     if (controlsBlocked || abortControllerRef.current) {
@@ -187,7 +206,7 @@ export function BiomechanicsPanel({
     setCalibrationDraft(emptyWallCalibrationDraft());
     setShowCalibrationEditor(true);
     setError("");
-    setStatus("Calibration frame captured. Mark bottom-left, bottom-right, top-right, then top-left.");
+    setStatus("Frame captured. Mark bottom left, bottom right, top right, then top left.");
   }
 
   function handleCalibrationPointer(event: PointerEvent<HTMLDivElement>) {
@@ -225,7 +244,7 @@ export function BiomechanicsPanel({
       }
       onSessionChange({ ...session, calibration, result: undefined });
       setShowCalibrationEditor(false);
-      setStatus("Fixed-camera 3 m × 15 m wall calibration saved. Existing biomechanics results were cleared.");
+      setStatus("New wall calibration saved. Old charts were cleared, so run the analysis again.");
       setError("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Wall calibration could not be saved.");
@@ -242,7 +261,7 @@ export function BiomechanicsPanel({
       settings: { ...session.settings, [key]: value },
       result: undefined,
     });
-    setStatus("Biomechanics settings changed. Run analysis again.");
+    setStatus("Settings changed. Run the analysis again.");
   }
 
   async function runAnalysis() {
@@ -303,19 +322,20 @@ export function BiomechanicsPanel({
       const selectedFrames = result.metrics.selectedFrames ?? result.metrics.detectedFrames;
       if (result.metrics.detectedFrames === 0) {
         setStatus("Pose scan finished, but no athlete was detected.");
-        setError("No athlete pose was found. Check that the four wall corners surround the actual wall and that the analysis begins with the climber visible near the Start Body Zone.");
+        setError("No climber was found. Check that the four corners sit on the real lane and that the climber is visible at the start.");
       } else if (selectedFrames === 0) {
         setStatus("People were found, but the climber could not be selected safely.");
-        setError("Tighten the Start Body Zone around only the climber at the beginning of the range, then run again.");
+        setError("Draw the Start Body Zone tightly around the climber at the start, then run again.");
       } else if (result.metrics.validFrames === 0) {
         setStatus(`Pose tracking worked on ${selectedFrames}/${result.metrics.requestedFrames} frames, but no COM frame passed the body-segment quality check.`);
-        setError("The athlete was found, but too many required hips, knees, or shoulders were hidden. Try the 20% distant-upper-wall setting or a clearer camera angle.");
+        setError("The climber was found, but hips, knees or shoulders were hidden too often. Try the 20% distant-wall setting or a clearer angle.");
       } else {
-        setStatus(`Biomechanics complete: ${result.metrics.validFrames}/${result.metrics.requestedFrames} valid COM frames.`);
+        setStatus(`Charts ready: ${result.metrics.validFrames} of ${result.metrics.requestedFrames} frames tracked.`);
+        revealResults.current = true;
       }
     } catch (caught) {
       if (caught instanceof PoseAnalysisCancelledError) {
-        setStatus("Biomechanics analysis cancelled. Previous results were kept.");
+        setStatus("Analysis cancelled. Your previous charts were kept.");
       } else {
         setError(caught instanceof Error ? caught.message : "Biomechanics analysis failed.");
       }
@@ -328,33 +348,56 @@ export function BiomechanicsPanel({
   }
 
   return (
-    <div className="biomechanics-panel" aria-busy={running}>
-      <div className="experimental-banner">
-        <strong>Automatic center of mass</strong>
-        <span>Pose analysis runs only on this device and never changes the accepted start or finish.</span>
+    <div className="biomechanics-panel insight" aria-busy={running}>
+      {showingResult && (
+        <BiomechanicsResultView
+          result={visibleResult!}
+          calibration={session.calibration}
+          currentTime={currentTime}
+          onJump={time => { if (!controlsBlocked && !abortControllerRef.current) onJump(time); }}
+          controlsBlocked={controlsBlocked}
+          headingRef={resultsRef}
+        />
+      )}
+
+      <div aria-live="polite" className="com-messages">
+        {status && <p className="status-message">{status}</p>}
+        {error && <p className="analysis-error i-error">{error}</p>}
+        {visibleFinishCutoff?.source === "top-completion" && (
+          <p className="status-message">
+            Charts stop at {visibleFinishCutoff.cutoffRawTime.toFixed(3)}s, when you topped out. The way down is left out.
+          </p>
+        )}
       </div>
 
-      <div className="com-readiness" aria-label="Center of mass readiness">
-        <ReadinessItem ready={Boolean(metadata?.metadataLoaded)} label="Video" detail={metadata?.metadataLoaded ? "Ready" : "Load a clip"} />
+      <details ref={setupRef} className="com-setup i-fold" open={setupOpen} onToggle={event => { if (event.target === event.currentTarget) setSetupOpen(event.currentTarget.open); }}>
+      <summary>{showingResult ? "Wall scale and tracking settings" : "Set up body tracking"}
+        <small>{calibrationReady ? session.calibration?.source === "automatic-approximate" ? "Scale: automatic" : "Scale: marked by you" : "Scale: not set"}</small></summary>
+      <div className="i-fold-body">
+      {!showingResult && <p className="com-intro">See where on the wall you were fast, slow or stopped. Tracking runs on this device and never changes your start or finish time.</p>}
+      <ul className="com-readiness" aria-label="Center of mass readiness">
+        <ReadinessItem ready={Boolean(metadata?.metadataLoaded)} label="Video" detail={metadata?.metadataLoaded ? "Loaded" : "Load a clip"} />
         <ReadinessItem ready={automaticRangeReady} label="Timing" detail={automaticRangeReady ? `${rangeStart.toFixed(3)}s to ${rangeEnd.toFixed(3)}s` : "Run Quick Analyze"} />
         <ReadinessItem
           ready={calibrationReady}
           label="Wall scale"
           detail={calibrationReady
-            ? session.calibration?.source === "automatic-approximate" ? "Auto estimate" : "Manually calibrated"
-            : "Estimated by Quick Analyze"}
+            ? session.calibration?.source === "automatic-approximate" ? session.calibration.confidence === "High" ? "Measured from the holds" : "Automatic estimate" : "Marked by you"
+            : "Quick Analyze estimates it"}
         />
-      </div>
+      </ul>
 
       <div className="biomechanics-setup-grid">
         {calibrationReady && !showCalibrationEditor ? (
           <div className="calibration-ready-row">
             <div>
-              <strong>{session.calibration?.source === "automatic-approximate" ? "Approximate wall lane ready" : "Wall calibration ready"}</strong>
+              <strong>{session.calibration?.source === "automatic-approximate" && session.calibration.confidence !== "High" ? "Wall scale estimated" : "Wall scale ready"}</strong>
               <span>
                 {session.calibration?.source === "automatic-approximate"
-                  ? `Estimated automatically at ${session.calibration.frameRawTime.toFixed(3)}s (${session.calibration.confidence ?? "Low"} confidence). Mark four corners when precise metre values matter.`
-                  : `Saved from video time ${session.calibration!.frameRawTime.toFixed(3)}s. Reuse it while the camera stays fixed.`}
+                  ? session.calibration.confidence === "High"
+                    ? `Measured from the route's holds at ${session.calibration.frameRawTime.toFixed(3)}s. Mark the four corners yourself if it looks off.`
+                    : `Worked out from the video at ${session.calibration.frameRawTime.toFixed(3)}s, ${(session.calibration.confidence ?? "Low").toLowerCase()} confidence. Mark the four corners yourself for metres you can trust.`
+                  : `Marked at ${session.calibration!.frameRawTime.toFixed(3)}s. It holds as long as the camera stays put.`}
               </span>
             </div>
             <button onClick={() => { if (!controlsBlocked) setShowCalibrationEditor(true); }} disabled={controlsBlocked}>Edit calibration</button>
@@ -363,13 +406,12 @@ export function BiomechanicsPanel({
         <section className="biomechanics-step" aria-labelledby="wall-calibration-heading">
           <div className="step-heading-row">
             <div>
-              <p className="eyebrow">One-time setup</p>
               <h3 id="wall-calibration-heading">Mark the four wall corners</h3>
             </div>
             {calibrationReady && <button onClick={() => { if (!controlsBlocked) setShowCalibrationEditor(false); }} disabled={controlsBlocked}>Close</button>}
           </div>
-          <p className="muted">
-            Side angles are supported when the camera is fixed. Pause on a frame showing the whole selected lane, then click its actual bottom left, bottom right, top right, and top left corners. Follow the sloped wall edges you see; do not make the top or bottom artificially horizontal.
+          <p>
+            Pause where the whole lane is visible, capture the frame, then mark its corners. Side angles are fine: follow the edges you see, even if they slope.
           </p>
           <div className="button-row">
             <button className="primary" onClick={captureCalibrationFrame} disabled={!metadata?.metadataLoaded || controlsBlocked}>
@@ -396,7 +438,7 @@ export function BiomechanicsPanel({
 
           {calibrationFrame && (
             <p className="calibration-next" aria-live="polite">
-              {nextCorner ? `Next: click ${nextCorner.label.toLowerCase()} (${nextCornerIndex + 1} of 4).` : "All four corners marked. Confirm the fixed camera, then save."}
+              {nextCorner ? `Next: ${nextCorner.label.toLowerCase()}, ${nextCornerIndex + 1} of 4.` : "All four marked. Confirm the camera stayed still, then save."}
             </p>
           )}
 
@@ -425,8 +467,8 @@ export function BiomechanicsPanel({
             </div>
           )}
 
-          {calibrationFrame && <details className="help-details calibration-fine-tune">
-          <summary>Fine-tune corner coordinates</summary>
+          {calibrationFrame && <details className="i-fold calibration-fine-tune">
+          <summary>Type exact corner positions</summary>
           <div className="corner-coordinate-grid">
             {WALL_CORNER_TEMPLATE.map((corner, index) => (
               <fieldset key={corner.id}>
@@ -460,14 +502,14 @@ export function BiomechanicsPanel({
           </div>
           </details>}
 
-          <label className="confirmation-control">
+          <label className="confirmation-control i-check">
             <input
               type="checkbox"
               checked={staticCameraConfirmed}
               onChange={(event) => { if (!controlsBlocked) setStaticCameraConfirmed(event.target.checked); }}
               disabled={controlsBlocked}
             />
-            The camera stays fixed from the accepted start through the finish (no pan, tilt, shake, or zoom during the climb).
+            <span>The camera stays fixed from start to finish: no pan, tilt, shake or zoom.</span>
           </label>
           <div className="button-row">
             <button className="primary" onClick={saveCalibration} disabled={!completePoints || !staticCameraConfirmed || controlsBlocked}>
@@ -479,7 +521,7 @@ export function BiomechanicsPanel({
                   if (controlsBlocked || abortControllerRef.current) return;
                   onSessionChange({ ...session, calibration: undefined, result: undefined });
                   setCalibrationDraft(emptyWallCalibrationDraft());
-                  setStatus("Saved wall calibration and center-of-mass results cleared.");
+                  setStatus("Wall scale and charts removed.");
                 }}
                 disabled={controlsBlocked}
               >
@@ -487,37 +529,35 @@ export function BiomechanicsPanel({
               </button>
             )}
           </div>
-          {!calibrationReady && <p className="guidance">{calibrationValidation.error}</p>}
+          {!calibrationReady && <p className="guidance i-note">{calibrationValidation.error}</p>}
         </section>
         )}
 
         <section className="biomechanics-step" aria-labelledby="pose-analysis-heading">
           <div className="step-heading-row">
             <div>
-              <p className="eyebrow">Automatic analysis</p>
-              <h3 id="pose-analysis-heading">Follow the athlete and build the charts</h3>
+              <h3 id="pose-analysis-heading">Track the climber</h3>
             </div>
-            {automaticRangeReady && <span className="quality-badge quality-high">Timing ready</span>}
           </div>
-          <p className="muted">
-            ClimbIQ uses the accepted start and finish, follows the selected athlete, and calculates the center-of-mass path and wall speed automatically.
+          <p>
+            Follows your body from start to finish, then charts your speed up the wall. Your path also shows over the video as it plays.
           </p>
           {!metadata?.metadataLoaded && <p className="com-action-message">Load a video to begin.</p>}
           {metadata?.metadataLoaded && !automaticRangeReady && (
-            <p className="com-action-message">Run Quick Analyze first so ClimbIQ can use the detected start and finish automatically.</p>
+            <p className="com-action-message">Run Quick Analyze first to find your start and finish.</p>
           )}
           {metadata?.metadataLoaded && automaticRangeReady && !calibrationReady && (
-            <p className="com-action-message">Mark the four actual lane corners. This is required for an oblique view and gives COM charts a trustworthy 3 m by 15 m perspective scale.</p>
+            <p className="com-action-message">Mark the four lane corners so distances and speeds are real metres.</p>
           )}
           {!identityZone && metadata?.metadataLoaded && (
-            <p className="muted">ClimbIQ will choose the visible athlete automatically. Add a Start Body Zone only if it follows the wrong person.</p>
+            <p className="i-note">The climber is picked automatically. Add a Start Body Zone only if it follows the wrong person.</p>
           )}
-          {resultStale && <p className="guidance">The timing or athlete lane changed. Run COM analysis again to refresh these results.</p>}
-          <details className="help-details com-advanced-settings">
-          <summary>Advanced range and tracking settings</summary>
+          {resultStale && <p className="com-action-message">Your timing or lane changed, so the old charts no longer match. Run the analysis again.</p>}
+          <details className="i-fold com-advanced-settings">
+          <summary>Range and tracking settings</summary>
           <div className="form-grid biomechanics-controls">
             <label>
-              Raw start time
+              Start in video (s)
               <input
                 type="number"
                 min="0"
@@ -528,7 +568,7 @@ export function BiomechanicsPanel({
               />
             </label>
             <label>
-              Raw end time
+              End in video (s)
               <input
                 type="number"
                 min="0"
@@ -545,9 +585,9 @@ export function BiomechanicsPanel({
                 onChange={(event) => updateSetting("sampleFps", Number(event.target.value))}
                 disabled={controlsBlocked}
               >
-                <option value={5}>5 fps — recommended for phone video</option>
-                <option value={10}>10 fps — finer timing</option>
-                <option value={15}>15 fps — experimental fine timing</option>
+                <option value={5}>5 per second, faster</option>
+                <option value={10}>10 per second, recommended</option>
+                <option value={15}>15 per second, experimental</option>
               </select>
             </label>
             <label>
@@ -557,11 +597,11 @@ export function BiomechanicsPanel({
                 onChange={(event) => updateSetting("minVisibility", Number(event.target.value))}
                 disabled={controlsBlocked}
               >
-                <option value={0.2}>20% - distant upper wall</option>
-                <option value={0.25}>25% — recommended for distant climbers</option>
-                <option value={0.35}>35% — stricter</option>
+                <option value={0.2}>20%, distant wall</option>
+                <option value={0.25}>25%, recommended</option>
+                <option value={0.35}>35%, stricter</option>
                 <option value={0.45}>45%</option>
-                <option value={0.6}>60% — strict</option>
+                <option value={0.6}>60%, strict</option>
               </select>
             </label>
             <label>
@@ -571,12 +611,12 @@ export function BiomechanicsPanel({
                 onChange={(event) => updateSetting("minMassCoverage", Number(event.target.value))}
                 disabled={controlsBlocked}
               >
-                <option value={0.7}>70% - distant upper wall</option>
-                <option value={0.75}>75% — recommended</option>
-                <option value={0.8}>80% — stricter</option>
+                <option value={0.7}>70%, distant wall</option>
+                <option value={0.75}>75%, recommended</option>
+                <option value={0.8}>80%, stricter</option>
                 <option value={0.85}>85%</option>
                 <option value={0.9}>90%</option>
-                <option value={0.95}>95% — strict</option>
+                <option value={0.95}>95%, strict</option>
               </select>
             </label>
             <label>
@@ -587,17 +627,14 @@ export function BiomechanicsPanel({
                 disabled={controlsBlocked}
               >
                 <option value={0.15}>±0.15s</option>
-                <option value={0.2}>±0.20s — recommended</option>
+                <option value={0.2}>±0.20s, recommended</option>
                 <option value={0.25}>±0.25s</option>
               </select>
             </label>
           </div>
-          <div className="model-note">
-            <strong>COM model:</strong> AthleteVision’s published 12-segment adult-male reference coefficients.
-            It is an estimated 2D wall projection, not a 3D or clinical measurement.
-          </div>
+          <p className="model-note i-note">Speed is your centre of mass projected onto the wall, using published adult male body-segment weights. It is an estimate, not a 3D or clinical measurement.</p>
           </details>
-          {!rangeValid && <p className="guidance">Choose an analysis range inside the loaded video with end after start.</p>}
+          {!rangeValid && <p className="com-action-message">Choose a range inside the video, with the end after the start.</p>}
           <div className="button-row">
             {(running || (metadata?.metadataLoaded && calibrationReady && rangeValid)) && (
               <button
@@ -617,7 +654,7 @@ export function BiomechanicsPanel({
               <button onClick={() => {
                 if (controlsBlocked || abortControllerRef.current) return;
                 onSessionChange({ ...session, result: undefined });
-                setStatus("Center-of-mass result cleared. Wall calibration was kept.");
+                setStatus("Charts cleared. The wall scale was kept.");
               }} disabled={controlsBlocked}>
                 Clear result
               </button>
@@ -625,39 +662,15 @@ export function BiomechanicsPanel({
           </div>
           {running && progress && (
             <div className="analysis-progress">
-              <progress value={progress.processed} max={Math.max(progress.total, 1)} />
-              <span>{progress.total ? `${progress.processed}/${progress.total} frames` : "Loading model"}</span>
+              <progress aria-label="Tracking progress" value={progress.processed} max={Math.max(progress.total, 1)} />
+              <span>{progress.total ? `${progress.processed}/${progress.total} frames` : "Loading the tracker"}</span>
             </div>
           )}
         </section>
       </div>
 
-      <div aria-live="polite">
-        {status && <p className="status-message">{status}</p>}
-        {error && <p className="analysis-error">{error}</p>}
-        {visibleFinishCutoff?.source === "top-completion" && (
-          <p className="status-message">
-            Climb-only COM ends at {visibleFinishCutoff.cutoffRawTime.toFixed(3)}s raw. The tracked descent after top completion is hidden and excluded from every metric.
-          </p>
-        )}
       </div>
-
-      {!session.result && !running && calibrationReady && automaticRangeReady && (
-        <div className="com-empty-state">
-          <strong>Ready to build COM charts</strong>
-          <span>Press Analyze center of mass. The pose path will also appear over the video during playback.</span>
-        </div>
-      )}
-
-      {visibleResult && !resultStale && (
-        <BiomechanicsResultView
-          result={visibleResult}
-          calibrationConfidence={session.calibration?.confidence ?? "High"}
-          currentTime={currentTime}
-          onJump={time => { if (!controlsBlocked && !abortControllerRef.current) onJump(time); }}
-          controlsBlocked={controlsBlocked}
-        />
-      )}
+      </details>
     </div>
   );
 }
@@ -683,6 +696,8 @@ export function PoseVideoOverlay({
     return null;
   }
   const frame = nearestFrame(result.frames, currentTime, 0.6 / result.settings.sampleFps);
+  // Holds nobody saw in the video are drawn with a dashed ring.
+  const placedIds = new Set((alignedRouteHolds ?? []).filter(entry => entry.projected && !entry.observedImage).map(entry => entry.holdId));
   let routeHolds: ReturnType<typeof projectStandardSpeedRouteToImage> = [];
   try {
     const visualById = new Map((alignedRouteHolds ?? []).map((entry) => [entry.holdId, entry.image]));
@@ -717,7 +732,7 @@ export function PoseVideoOverlay({
     >
       {routeHolds.map(({ hold, image }) => (
         image.x >= -0.05 && image.x <= 1.05 && image.y >= -0.05 && image.y <= 1.05 ? (
-          <g key={hold.id} className={hold.id === 10 ? "video-route-hold hold-10" : "video-route-hold"}>
+          <g key={hold.id} className={`video-route-hold${hold.id === 10 ? " hold-10" : ""}${placedIds.has(hold.id) ? " is-placed" : ""}`}>
             <circle
               cx={image.x * videoWidth}
               cy={image.y * videoHeight}
@@ -817,360 +832,221 @@ function buildImageComTrailChunks(
 
 function ReadinessItem({ ready, label, detail }: { ready: boolean; label: string; detail: string }) {
   return (
-    <div className={ready ? "readiness-item ready" : "readiness-item"}>
-      <span className="readiness-icon" aria-hidden="true">{ready ? "✓" : "•"}</span>
-      <span><strong>{label}</strong><small>{detail}</small></span>
-    </div>
+    <li className={ready ? "readiness-item ready" : "readiness-item"}>
+      <span className="readiness-icon" aria-hidden="true">{ready ? "✓" : ""}</span>
+      <span><strong>{label}</strong><small>{ready ? detail : `Needed: ${detail}`}</small></span>
+    </li>
   );
 }
 
 function BiomechanicsResultView({
   result,
-  calibrationConfidence,
+  calibration,
   currentTime,
   onJump,
   controlsBlocked,
+  headingRef,
 }: {
   result: BiomechanicsResult;
-  calibrationConfidence: Confidence;
+  calibration?: WallCalibration;
   currentTime: number;
   onJump: (time: number) => void;
   controlsBlocked: boolean;
+  headingRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const { metrics } = result;
-  const hasComData = useMemo(() => result.frames.some((frame) => Boolean(frame.smoothedWallCom)), [result]);
+  const calibrationConfidence = calibration?.confidence ?? "High";
+  const usable = useMemo(() => chartMetricChunks(result.frames).flat(), [result]);
   const routeSplits = useMemo(() => analyzeRouteSplits(result, 15, calibrationConfidence), [result, calibrationConfidence]);
-  const selectedFrames = metrics.selectedFrames ?? metrics.detectedFrames;
-  const resultSummary = metrics.validFrames === 0
-    ? metrics.detectedFrames === 0
-      ? "No athlete was detected in the selected lane."
-      : selectedFrames === 0
-        ? "People were visible, but ClimbIQ could not safely identify the climber."
-        : "The climber was found, but too few body segments were visible for a reliable COM estimate."
-    : `${metrics.validFrames} of ${metrics.requestedFrames} sampled frames produced a usable center-of-mass estimate.`;
+  const pace = useMemo(() => describeWallPace(result, calibration), [result, calibration]);
+  const lead = useMemo(() => describeRunLead(pace, { split: routeSplits.confidence, calibration: calibrationConfidence }), [pace, routeSplits, calibrationConfidence]);
+  const [hovered, setHovered] = useState<BiomechanicsFrame | null>(null);
+  const cursor = hovered ?? nearestFrame(usable, currentTime, 0.6 / result.settings.sampleFps);
+  const rough = lead.tone === "rough";
+
+  if (usable.length < 2) {
+    const selectedFrames = metrics.selectedFrames ?? metrics.detectedFrames;
+    return (
+      <section className="biomechanics-results" aria-labelledby="biomechanics-results-heading">
+        <h3 id="biomechanics-results-heading" ref={headingRef} tabIndex={-1} className="i-lead">No path to chart from this clip.</h3>
+        <p className="result-summary">{metrics.detectedFrames === 0
+          ? "Nobody was found in the selected lane."
+          : selectedFrames === 0
+            ? "People were visible, but none could be safely matched to the climber."
+            : "The climber was found, but too little of the body was visible to place it on the wall."}</p>
+        <p className="chart-empty-state">{selectedFrames === 0
+          ? "Check the lane and Start Body Zone, then run the analysis again."
+          : "Try the 20% distant-wall setting below, or film from a clearer angle."}</p>
+        <FrameTable result={result} onJump={onJump} controlsBlocked={controlsBlocked} />
+      </section>
+    );
+  }
+
+  const speed = (value: number | undefined) => Number.isFinite(value) ? `${rough ? "≈" : ""}${value!.toFixed(1)} m/s` : "Not available";
+  const height = cursor?.smoothedWallCom?.yMeters;
   return (
     <section className="biomechanics-results" aria-labelledby="biomechanics-results-heading">
-      <div className="result-heading-row">
+      <header className={`run-lead ${lead.tone}`}>
         <div>
-          <p className="eyebrow">Calibrated wall-plane analysis</p>
-          <h3 id="biomechanics-results-heading">Center-of-mass results</h3>
+          <h3 id="biomechanics-results-heading" ref={headingRef} tabIndex={-1} className="i-lead">{lead.title}</h3>
+          <p className="result-summary">{lead.detail}</p>
+          {lead.rawTime !== undefined && <button className="primary" disabled={controlsBlocked} onClick={() => onJump(lead.rawTime!)}>Watch that stretch</button>}
         </div>
-        <span className={`quality-badge quality-${metrics.quality.toLowerCase().replaceAll(" ", "-")}`}>
-          {metrics.quality}
-        </span>
-      </div>
-      <p className={metrics.validFrames ? "result-summary" : "result-summary needs-attention"}>{resultSummary}</p>
-      <div className="biomechanics-metrics">
-        <ResultMetric label="Person detection" value={formatPercent(metrics.detectionCoverage ?? metrics.trackingCoverage)} />
-        <ResultMetric label="Tracked athlete" value={formatPercent(metrics.trackingCoverage)} />
-        <ResultMetric label="Valid COM coverage" value={formatPercent(metrics.validCoverage)} />
-        <ResultMetric label="Mean visible mass" value={formatPercent(metrics.meanMassCoverage)} />
-        {Number.isFinite(metrics.averageSpeedMps) && <ResultMetric label="Average wall speed" value={formatMetric(metrics.averageSpeedMps, "m/s")} />}
-        {Number.isFinite(metrics.peakSpeedMps) && <ResultMetric label="Peak wall speed" value={formatMetric(metrics.peakSpeedMps, "m/s")} />}
-        {Number.isFinite(metrics.verticalGainMeters) && <ResultMetric label="Vertical gain" value={formatMetric(metrics.verticalGainMeters, "m")} />}
-        {Number.isFinite(metrics.pathLengthMeters) && <ResultMetric label="COM path length" value={formatMetric(metrics.pathLengthMeters, "m")} />}
-        {Number.isFinite(metrics.pathEfficiency) && <ResultMetric label="Path efficiency" value={formatPercent(metrics.pathEfficiency)} />}
-      </div>
+        <dl className="biomechanics-metrics">
+          {Number.isFinite(metrics.peakSpeedMps) ? <ResultMetric label="Top speed" value={speed(metrics.peakSpeedMps)} />
+            : pace.fastest && <ResultMetric label={`Fastest ${bandLabel(pace.bandMeters)}`} value={speed(pace.fastest.paceMps)} />}
+          <ResultMetric label="Average speed" value={speed(metrics.averageSpeedMps)} />
+          <ResultMetric label="Highest point tracked" value={pace.topMeters === undefined ? "Not available" : `${rough ? "≈" : ""}${pace.topMeters.toFixed(1)} m`} />
+          <ResultMetric label="Run tracked" value={formatPercent(metrics.validCoverage)} />
+        </dl>
+      </header>
 
-      {hasComData && <RouteSplitsPanel analysis={routeSplits} onJump={onJump} controlsBlocked={controlsBlocked} />}
-
-      {hasComData ? (
-        <>
-          <div className="biomechanics-visual-grid">
-            <WallTrajectory result={result} currentTime={currentTime} />
-            <VelocityChart result={result} currentTime={currentTime} />
-          </div>
-          <div className="velocity-legend" aria-label="Trajectory speed color legend">
-            <span><i className="speed-slow" /> Slower</span>
-            <span><i className="speed-mid" /> Mid-range</span>
-            <span><i className="speed-fast" /> Faster</span>
-          </div>
-        </>
-      ) : (
-        <div className="chart-empty-state" role="status">
-          <strong>No COM path to chart yet</strong>
-          <span>{selectedFrames === 0 ? "Check the selected athlete lane and rerun analysis." : "Try the 20% distant-upper-wall setting or use a clearer, unobstructed camera angle."}</span>
+      <div className="biomechanics-visual-grid">
+        <div className="run-wall">
+          <WallPaceChart result={result} pace={pace} rough={rough} cursor={cursor} onHover={setHovered} onSeek={onJump} disabled={controlsBlocked} />
+          {!rough && pace.stalls.length > 0 && <section className="run-pauses" aria-labelledby="run-pauses-heading">
+            <h4 id="run-pauses-heading">Where you stopped gaining height</h4>
+            <ul>{[...pace.stalls].sort((a, b) => a.startRawTime - b.startRawTime).map(stall => <li key={stall.startRawTime}>
+              <span><strong>About {stall.seconds.toFixed(1)} s</strong> at {stall.heightMeters.toFixed(1)} m, level with hold {holdLevel(stall.heightMeters, pace.holds)}</span>
+              <button disabled={controlsBlocked} aria-label={`Watch the pause at ${stall.heightMeters.toFixed(1)} metres`} onClick={() => onJump(stall.startRawTime)}>Watch</button>
+            </li>)}</ul>
+            <p className="i-note">Check these on the video. Tracking jitter can look like a pause.</p>
+          </section>}
         </div>
-      )}
+        <div className="run-side">
+          <dl className="run-readout">
+            <div><dt>Time</dt><dd>{(cursor ? Math.max(0, cursor.climbTime) : clamp(currentTime - result.startRawTime, 0, result.endRawTime - result.startRawTime)).toFixed(1)} s</dd></div>
+            <div><dt>Height</dt><dd>{height === undefined ? "–" : `${rough ? "≈" : ""}${height.toFixed(1)} m`}</dd></div>
+            <div><dt>Speed</dt><dd>{cursor?.speedMps === undefined ? "–" : speed(cursor.speedMps)}</dd></div>
+            <div><dt>Level with</dt><dd>{height === undefined ? "–" : `Hold ${holdLevel(height, pace.holds)}`}</dd></div>
+          </dl>
+          <SpeedTimeChart result={result} pace={pace} splits={routeSplits} rough={rough} currentTime={currentTime} cursor={cursor}
+            onHover={setHovered} onSeek={onJump} disabled={controlsBlocked} />
+          <RouteSplitsPanel analysis={routeSplits} duration={result.endRawTime - result.startRawTime} onJump={onJump} controlsBlocked={controlsBlocked} />
+        </div>
+      </div>
 
-      {result.warnings.length > 0 && (
-        <details className="help-details biomechanics-warnings">
-          <summary>Quality notes ({result.warnings.length})</summary>
-          <div className="warnings">
-            {result.warnings.map((warning) => <p key={warning}>{warning}</p>)}
-          </div>
-        </details>
-      )}
-
-      <details className="help-details">
-        <summary>Frame-by-frame biomechanics data</summary>
-        <div className="table-wrap biomechanics-table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Raw time</th>
-                <th>Climb time</th>
-                <th>Wall X</th>
-                <th>Wall Y</th>
-                <th>Speed</th>
-                <th>Visible mass</th>
-                <th>Status</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {result.frames.map((frame) => (
-                <tr key={frame.rawTime}>
-                  <td>{frame.rawTime.toFixed(3)}s</td>
-                  <td>{frame.climbTime.toFixed(3)}s</td>
-                  <td>{frame.smoothedWallCom ? `${frame.smoothedWallCom.xMeters.toFixed(3)}m` : "—"}</td>
-                  <td>{frame.smoothedWallCom ? `${frame.smoothedWallCom.yMeters.toFixed(3)}m` : "—"}</td>
-                  <td>{formatMetric(frame.speedMps, "m/s")}</td>
-                  <td>{formatPercent(frame.massCoverage)}</td>
-                  <td>{frame.valid ? frame.warning ?? "Valid" : frame.warning ?? "Needs review"}</td>
-                  <td><button disabled={controlsBlocked} onClick={() => onJump(frame.rawTime)}>Jump</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      <div className="run-folds">
+      <details className="i-fold run-data">
+        <summary>The numbers behind the charts</summary>
+        <div className="i-fold-body">
+          <PaceTable pace={pace} rough={rough} />
+          <dl className="run-coverage">
+            <ResultMetric label="Climber found" value={formatPercent(metrics.detectionCoverage ?? metrics.trackingCoverage)} />
+            <ResultMetric label="Climber followed" value={formatPercent(metrics.trackingCoverage)} />
+            <ResultMetric label="Body visible" value={formatPercent(metrics.meanMassCoverage)} />
+            <ResultMetric label="Path length" value={formatMetric(metrics.pathLengthMeters, "m")} />
+            <ResultMetric label="Path efficiency" value={formatPercent(metrics.pathEfficiency)} />
+            <ResultMetric label="Tracking quality" value={metrics.quality} />
+          </dl>
+          {result.warnings.length > 0 && <div className="biomechanics-warnings">
+            <h4>Limits of this tracking</h4>
+            <ul>{result.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+          </div>}
         </div>
       </details>
+      <FrameTable result={result} onJump={onJump} controlsBlocked={controlsBlocked} />
+      </div>
     </section>
   );
 }
 
-function WallTrajectory({ result, currentTime }: { result: BiomechanicsResult; currentTime: number }) {
-  const { usable, peak, segments } = useMemo(() => {
-    const chunks = chartMetricChunks(result.frames);
-    const usable = chunks.flat();
-    return { usable, peak: Math.max(1, ...usable.map(frame => frame.speedMps ?? 0)),
-      segments: chunks.flatMap(chunk => chunk.slice(1).map((frame, index) => ({ previous: chunk[index], frame }))) };
-  }, [result]);
-  if (usable.length < 2) {
-    return (
-      <figure className="wall-trajectory-figure">
-        <figcaption>COM path on the wall</figcaption>
-        <div className="chart-empty-state compact">
-          <strong>More tracked frames needed</strong>
-          <span>At least two valid COM positions are needed to draw a path.</span>
-        </div>
-      </figure>
-    );
-  }
-  const current = nearestFrame(usable, currentTime, 0.6 / result.settings.sampleFps);
-
-  return (
-    <figure className="wall-trajectory-figure">
-      <figcaption>Wall-projected COM · 3 m × 15 m</figcaption>
-      <svg viewBox="0 0 180 640" role="img" aria-label="Estimated center of mass on a three by fifteen metre wall, equal scale on both axes">
-        <rect x={WALL_PLOT.left} y={WALL_PLOT.top} width={WALL_PLOT.width} height={WALL_PLOT.height} className="wall-map-background" />
-        {[0, 5, 10, 15].map((height) => (
-          <g key={height}>
-            <line x1={wallX(0)} x2={wallX(3)} y1={wallY(height)} y2={wallY(height)} className="wall-section-line" />
-            <text x="3" y={wallY(height)+4}>{height}m</text>
-          </g>
-        ))}
-        {[1, 2].map((meter) => <line key={meter} x1={wallX(meter)} x2={wallX(meter)} y1={wallY(15)} y2={wallY(0)} className="wall-grid-line" />)}
-        {segments.map(({ previous, frame }) => (
-          <line
-            key={`${previous.rawTime}-${frame.rawTime}`}
-            x1={wallX(previous.smoothedWallCom!.xMeters)}
-            y1={wallY(previous.smoothedWallCom!.yMeters)}
-            x2={wallX(frame.smoothedWallCom!.xMeters)}
-            y2={wallY(frame.smoothedWallCom!.yMeters)}
-            stroke={speedColor(frame.speedMps ?? 0, peak)}
-            className={frame.extrapolated ? "trajectory-segment extrapolated" : "trajectory-segment"}
-          />
-        ))}
-        {current?.smoothedWallCom && (
-          <circle
-            cx={wallX(current.smoothedWallCom.xMeters)}
-            cy={wallY(current.smoothedWallCom.yMeters)}
-            r="7"
-            className="trajectory-current"
-          />
-        )}
-      </svg>
-      <p className="chart-quality-note"><strong>Equal scale on both axes.</strong> Gaps are missing or rejected tracking. This is a projection onto the wall, not a measured 3D body path.</p>
-    </figure>
-  );
+function PaceTable({ pace, rough }: { pace: WallPace; rough: boolean }) {
+  const approx = rough ? "≈" : "";
+  return <div className="i-scroll" tabIndex={0} role="region" aria-label="Speed by height table">
+    <table>
+      <caption>Speed by height. The standing start is left out.</caption>
+      <thead><tr><th scope="col">Height</th><th scope="col">Speed</th><th scope="col">Time there</th><th scope="col">Tracking</th></tr></thead>
+      <tbody>{[...pace.bands].reverse().map(band => <tr key={band.fromMeters}>
+        <th scope="row">{formatMeters(band.fromMeters)} to {formatMeters(band.toMeters)} m</th>
+        <td>{band.paceMps === undefined ? "–" : `${approx}${band.paceMps.toFixed(1)} m/s`}</td>
+        <td>{band.state === "measured" ? `${approx}${band.trackedSeconds.toFixed(1)} s` : "–"}</td>
+        <td>{band.state === "below-start" ? "Below your start" : band.state === "above-finish" ? "Above your body at the finish" : band.state === "gap" ? "Not tracked" : band.state === "partial" ? `${Math.round(band.coverage * 100)}% of it` : "Tracked"}</td>
+      </tr>)}</tbody>
+    </table>
+  </div>;
 }
 
-function VelocityChart({ result, currentTime }: { result: BiomechanicsResult; currentTime: number }) {
-  const { gaps, coverage, usable, minTime, duration, maxSpeed, lines, isolated } = useMemo(() => {
-    const { chunks, gaps, coverage } = describeSpeedTrace(result);
-    const usable = chunks.flat();
-    const minTime = result.startRawTime;
-    const duration = Math.max(0.001, result.endRawTime - minTime);
-    const maxSpeed = Math.max(1, ...usable.map(frame => frame.speedMps ?? 0));
-    return { gaps, coverage, usable, minTime, duration, maxSpeed,
-      lines: chunks.map(chunk => ({ key: chunk[0].rawTime,
-        points: chunk.map(frame => `${chartX(clamp(sourceSampleTime(frame), minTime, result.endRawTime), minTime, duration)},${chartY(frame.speedMps ?? 0, maxSpeed)}`).join(" ") })),
-      isolated: chunks.filter(chunk => chunk.length === 1).map(([frame]) => frame) };
-  }, [result]);
-  if (usable.length < 2) {
-    return (
-      <figure className="velocity-chart-figure">
-        <figcaption>COM speed over climb time</figcaption>
-        <div className="chart-empty-state compact">
-          <strong>Speed is not available yet</strong>
-          <span>More consecutive tracked frames are needed to calculate velocity.</span>
-        </div>
-      </figure>
-    );
-  }
-  const markerX = chartX(clamp(currentTime, result.startRawTime, result.endRawTime), minTime, duration);
-
-  return (
-    <figure className="velocity-chart-figure">
-      <figcaption>COM speed over climb time</figcaption>
-      <svg viewBox="0 0 640 300" role="img" aria-label="Estimated wall-plane center of mass speed; shaded intervals have no continuous estimate">
-        <rect x="52" y="18" width="568" height="236" className="chart-background" />
-        {gaps.map(gap=><rect key={gap.startRawTime} className="speed-missing-interval"
-          x={chartX(gap.startRawTime,minTime,duration)} y="18"
-          width={chartX(gap.endRawTime,minTime,duration)-chartX(gap.startRawTime,minTime,duration)} height="236">
-          <title>No continuous speed trace: {(gap.startRawTime-minTime).toFixed(2)}–{(gap.endRawTime-minTime).toFixed(2)}s</title>
-        </rect>)}
-        {[0, 0.5, 1].map((fraction) => (
-          <g key={fraction}>
-            <line x1="52" x2="620" y1={254 - fraction * 236} y2={254 - fraction * 236} className="chart-grid-line" />
-            <text x="6" y={258 - fraction * 236}>{(maxSpeed * fraction).toFixed(1)}</text>
-          </g>
-        ))}
-        {lines.map((line) => (
-          <polyline
-            key={line.key}
-            points={line.points}
-            className="speed-line"
-          />
-        ))}
-        <line x1={markerX} x2={markerX} y1="18" y2="254" className="chart-current-marker" />
-        {isolated.map(frame=><circle key={frame.rawTime}
-          className="speed-isolated-sample" r="3"
-          cx={chartX(clamp(sourceSampleTime(frame),minTime,result.endRawTime),minTime,duration)}
-          cy={chartY(frame.speedMps!,maxSpeed)}><title>Isolated estimate; no continuous trace</title></circle>)}
-        <text x="52" y="282">0.00s</text>
-        <text x="560" y="282">{duration.toFixed(2)}s</text>
-        <text x="6" y="14">m/s</text>
-      </svg>
-      <p className="chart-quality-note"><strong>Continuous speed trace: {Math.round(coverage*100)}% of the timed run.</strong> Shaded intervals have no continuous estimate; isolated samples are dots. Values are not filled across gaps. Pose jitter can affect peaks—each spike is not necessarily a real acceleration.</p>
-    </figure>
-  );
+function FrameTable({ result, onJump, controlsBlocked }: { result: BiomechanicsResult; onJump: (time: number) => void; controlsBlocked: boolean }) {
+  return <details className="i-fold">
+    <summary>Every tracked frame<small>{result.frames.length}</small></summary>
+    <div className="i-scroll biomechanics-table-wrap" tabIndex={0} role="region" aria-label="Frame by frame table">
+      <table>
+        <thead><tr>
+          <th scope="col">Climb time</th><th scope="col">Video time</th><th scope="col">Across</th><th scope="col">Up</th>
+          <th scope="col">Speed</th><th scope="col">Body visible</th><th scope="col">Status</th><th scope="col">Video</th>
+        </tr></thead>
+        <tbody>
+          {result.frames.map((frame) => (
+            <tr key={frame.rawTime}>
+              <td>{frame.climbTime.toFixed(3)}s</td>
+              <td>{frame.rawTime.toFixed(3)}s</td>
+              <td>{frame.smoothedWallCom ? `${frame.smoothedWallCom.xMeters.toFixed(2)} m` : "–"}</td>
+              <td>{frame.smoothedWallCom ? `${frame.smoothedWallCom.yMeters.toFixed(2)} m` : "–"}</td>
+              <td>{frame.speedMps === undefined ? "–" : formatMetric(frame.speedMps, "m/s")}</td>
+              <td>{formatPercent(frame.massCoverage)}</td>
+              <td>{frame.valid ? frame.warning ?? "Tracked" : frame.warning ?? "Needs review"}</td>
+              <td><button disabled={controlsBlocked} onClick={() => onJump(frame.rawTime)}>Jump</button></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </details>;
 }
 
 function ResultMetric({ label, value }: { label: string; value: string }) {
-  return <div className="biomechanics-metric"><span>{label}</span><strong>{value}</strong></div>;
+  return <div className="biomechanics-metric"><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
 function RouteSplitsPanel({
   analysis,
+  duration,
   onJump,
   controlsBlocked,
 }: {
   analysis: RouteSplitAnalysis;
+  duration: number;
   onJump: (time: number) => void;
   controlsBlocked: boolean;
 }) {
   const reviewOnly = analysis.confidence === "Low" || analysis.confidence === "None";
-  const slowest = analysis.sections.find((section) => section.id === analysis.slowestSectionId);
-  const pacingMessage = reviewOnly
-    ? "Wall-section timing remains review-only because tracking or wall calibration confidence is too low for a pacing conclusion."
-    : slowest?.sectionTimeSeconds !== undefined
-    ? `${slowest.label} took the most time at ${slowest.sectionTimeSeconds.toFixed(3)}s. Review it first.`
-    : analysis.evenPacing
-      ? "Your three section times were close, so no single wall third stands out as the main slowdown."
-      : "ClimbIQ needs continuous COM tracking through more section boundaries before comparing all three thirds.";
-
+  const approx = reviewOnly ? "≈" : "";
+  const { halfway } = analysis;
   return (
     <section className="route-splits-panel" aria-labelledby="route-splits-heading">
-      <div className="route-splits-heading-row">
-        <div>
-          <p className="eyebrow">Automatic route splits</p>
-          <h4 id="route-splits-heading">Where time went</h4>
-        </div>
-        <span className={`split-confidence confidence-${analysis.confidence.toLowerCase()}`}>
-          {analysis.confidence === "None" ? "Not enough split evidence" : `${analysis.confidence} split confidence`}
-        </span>
-      </div>
-      <p className="route-pacing-summary">{pacingMessage}</p>
-
-      <div className="halfway-split-row">
-        <div>
-          <strong>Halfway up the wall</strong>
-          <span>
-            {analysis.halfway.available && analysis.halfway.climbTime !== undefined
-              ? reviewOnly
-                ? `≈${analysis.halfway.climbTime.toFixed(3)}s review estimate after the accepted start`
-                : `${analysis.halfway.climbTime.toFixed(3)}s after the accepted start`
-              : analysis.halfway.reason}
-          </span>
-          <small>This is a wall-section split only. Hold 10 is timed separately from sustained hand contact.</small>
-        </div>
-        {analysis.halfway.rawTime !== undefined && (
-          <button disabled={controlsBlocked} onClick={() => onJump(analysis.halfway.rawTime!)}>Review halfway</button>
-        )}
-      </div>
-
-      <div className="route-section-grid">
-        {analysis.sections.map((section) => (
-          <RouteSectionCard
-            key={section.id}
-            section={section}
-            slowest={section.id === analysis.slowestSectionId}
-            reviewOnly={reviewOnly}
-            onJump={onJump}
-            controlsBlocked={controlsBlocked}
-          />
+      <h4 id="route-splits-heading">Where time went</h4>
+      <ul className={reviewOnly ? "route-sections rough" : "route-sections"}>
+        {[...analysis.sections].reverse().map(section => (
+          <li key={section.id} className={section.id === analysis.slowestSectionId ? "slowest" : undefined}>
+            <span className="route-section-name"><strong>{section.label}</strong><small>{section.rangeLabel}</small></span>
+            {section.available && section.sectionTimeSeconds !== undefined ? <>
+              <span className="route-section-bar" aria-hidden="true"><i style={{ width: `${clamp(section.sectionTimeSeconds / duration, 0, 1) * 100}%` }} /></span>
+              <span className="route-section-time">{approx}{section.sectionTimeSeconds.toFixed(1)} s{section.id === analysis.slowestSectionId && <small>Longest</small>}</span>
+              <button disabled={controlsBlocked} aria-label={`Watch the ${section.label.toLowerCase()}`} onClick={() => onJump(section.startRawTime!)}>Watch</button>
+            </> : <span className="route-section-unavailable">{sectionGap(section.reason)}</span>}
+          </li>
         ))}
-      </div>
+        <li>
+          <span className="route-section-name"><strong>Halfway</strong><small>7.5 m, not Hold 10</small></span>
+          {halfway.available && halfway.climbTime !== undefined ? <>
+            <span className="route-section-bar" aria-hidden="true" />
+            <span className="route-section-time">at {approx}{halfway.climbTime.toFixed(1)} s</span>
+            <button disabled={controlsBlocked} aria-label="Watch halfway" onClick={() => onJump(halfway.rawTime!)}>Watch</button>
+          </> : <span className="route-section-unavailable">{sectionGap(halfway.reason)}</span>}
+        </li>
+      </ul>
+      {reviewOnly && <p className="i-note">Too rough to rank these sections. Watch the video before comparing them.</p>}
+      {!reviewOnly && analysis.evenPacing && <p className="i-note">All three thirds took about the same time.</p>}
     </section>
   );
 }
 
-function RouteSectionCard({
-  section,
-  slowest,
-  reviewOnly,
-  onJump,
-  controlsBlocked,
-}: {
-  section: RouteSectionSplit;
-  slowest: boolean;
-  reviewOnly: boolean;
-  onJump: (time: number) => void;
-  controlsBlocked: boolean;
-}) {
-  return (
-    <article className={`route-section-card${slowest ? " slowest" : ""}`}>
-      <div className="route-section-title">
-        <div>
-          <strong>{section.label}</strong>
-          <span>{section.rangeLabel}</span>
-        </div>
-        {slowest && <span className="slowest-label">Slowest</span>}
-      </div>
-      {section.available && section.sectionTimeSeconds !== undefined ? (
-        <>
-          <div className="route-section-times">
-            <span><small>{reviewOnly ? "Section estimate" : "Section"}</small><strong>{reviewOnly ? "≈" : ""}{section.sectionTimeSeconds.toFixed(3)}s</strong></span>
-            <span><small>{reviewOnly ? "Cumulative estimate" : "Cumulative"}</small><strong>{reviewOnly ? "≈" : ""}{section.cumulativeTimeSeconds?.toFixed(3)}s</strong></span>
-          </div>
-          <p>
-            {reviewOnly
-              ? `${section.confidence} confidence · review the video before comparing this section`
-              : section.averageVerticalPaceMps !== undefined
-              ? `${section.averageVerticalPaceMps.toFixed(2)} m/s observed vertical pace`
-              : "Vertical pace needs more continuous tracking"}
-          </p>
-          {section.startRawTime !== undefined && (
-            <button disabled={controlsBlocked} onClick={() => onJump(section.startRawTime!)}>Review {section.label.toLowerCase()}</button>
-          )}
-        </>
-      ) : (
-        <p className="route-section-unavailable">{section.reason}</p>
-      )}
-    </article>
-  );
+function sectionGap(reason: string): string {
+  if (reason.includes("untracked gap")) return "No time: you crossed the line in a tracking gap.";
+  if (reason.includes("began above")) return "Tracking started above this line.";
+  if (reason.includes("did not reach")) return "Tracking stopped before this height.";
+  return "Not enough tracking here.";
 }
 
 function nearestFrame(frames: BiomechanicsFrame[], time: number, tolerance: number): BiomechanicsFrame | undefined {
@@ -1186,41 +1062,12 @@ function nearestFrame(frames: BiomechanicsFrame[], time: number, tolerance: numb
   return nearestDistance <= tolerance ? nearest : undefined;
 }
 
-function wallX(xMeters: number): number {
-  return wallPlotX(xMeters);
-}
-
-function wallY(yMeters: number): number {
-  return wallPlotY(yMeters);
-}
-
-function chartX(time: number, start: number, duration: number): number {
-  return 52 + clamp((time - start) / duration, 0, 1) * 568;
-}
-
-function chartY(speed: number, maxSpeed: number): number {
-  return 254 - clamp(speed / maxSpeed, 0, 1) * 236;
-}
-
-function speedColor(speed: number, peak: number): string {
-  const ratio = clamp(speed / peak, 0, 1);
-  if (ratio < 0.5) {
-    return interpolateColor([249, 115, 22], [250, 204, 21], ratio * 2);
-  }
-  return interpolateColor([250, 204, 21], [34, 211, 238], (ratio - 0.5) * 2);
-}
-
-function interpolateColor(start: number[], end: number[], amount: number): string {
-  const values = start.map((value, index) => Math.round(value + (end[index] - value) * amount));
-  return `rgb(${values.join(",")})`;
-}
-
 function formatMetric(value: number | undefined, unit: string): string {
-  return value === undefined || !Number.isFinite(value) ? "Not available" : `${value.toFixed(3)} ${unit}`;
+  return value === undefined || !Number.isFinite(value) ? "Not available" : `${value.toFixed(2)} ${unit}`;
 }
 
 function formatPercent(value: number | undefined): string {
-  return value === undefined || !Number.isFinite(value) ? "Not available" : `${(value * 100).toFixed(1)}%`;
+  return value === undefined || !Number.isFinite(value) ? "Not available" : `${Math.round(value * 100)}%`;
 }
 
 function zonesEqual(left?: NormalizedZone, right?: NormalizedZone): boolean {

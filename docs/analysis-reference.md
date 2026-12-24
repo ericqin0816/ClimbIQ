@@ -80,11 +80,11 @@ The three previews are temporary local images, excluded from exports and saved s
 
 ## Visually Registered Holds And Hold 10 Contact
 
-The supplied standardized-route diagram is used as a route-pattern prior, not as a final overlay. ClimbIQ samples several frames strictly between the accepted start and finish, segments persistent red/pink holds, and jointly registers the complete 20-hold pattern with one bounded affine or projective correction. Only directly observed hold centroids receive visible number markers. A stricter expanded search requires at least 12 unique matches and materially lower residual error. It affects hold markers and Hold 10 contact only, never COM calibration or metric speed.
+The supplied standardized-route diagram is used as a route-pattern prior, not as a final overlay. ClimbIQ samples several frames strictly between the accepted start and finish, segments persistent red/pink holds, and jointly registers the complete 20-hold pattern with one bounded affine or projective correction. Holds seen in the video get a solid ring. When the wall was measured from its holds, any hold that was not seen is placed by that scale with a dashed ring and named in the text. A stricter expanded search requires at least 12 unique matches and materially lower residual error. It affects hold markers and Hold 10 contact only, never COM calibration or metric speed.
 
 If that fit fails, an athlete-anchored recovery uses the attachment grid from the [published IFSC wall rules](https://images.ifsc-climbing.org/ifsc/image/private/t_q_good/prd/urwl7n2hnnyvhiwiq0xg.pdf). This wider fit requires at least 16 direct silhouette matches, directly observed Holds 9–11, and tighter residual/identity checks. Attachment bolts are fitting references, not hand-contact points; the target still comes from the visible silhouette. On the complete reference clip this changes support from 8 to 19 holds. Registered neighboring hold centers also replace the translated diagram in the hand-disambiguation check. See [the recorded result and limitations](../benchmarks/registered-hold10-results.json).
 
-Tiny red bolt dots are rejected by minimum component area and shape gates before route fitting. Only direct macro-hold matches are displayed; fitted or ambiguous markers remain hidden. When an anchored route consensus is trustworthy but Hold 10 itself is not directly visible, ClimbIQ may display that verified subset while pausing automatic Hold 10 contact. A validated manual Hold 10 Zone remains authoritative.
+Tiny red bolt dots are rejected by minimum component area and shape gates before route fitting. On walls whose corners were estimated from lamps or marked by hand, only direct macro-hold matches are displayed; fitted or ambiguous markers remain hidden. When an anchored route consensus is trustworthy but Hold 10 itself is not directly visible, ClimbIQ may display that verified subset while pausing automatic Hold 10 contact. A validated manual Hold 10 Zone remains authoritative.
 
 Strongly oblique views are supported by the wall homography when the camera is fixed, but the four actual selected-lane corners must be marked when automatic geometry includes off-wall room or cannot represent visibly sloped top/bottom edges. Automatic calibration now measures wall-surface support and refuses misleading metre/m/s output in that case. Post-finish camera movement is harmless because route sampling and COM analysis stop at the accepted finish.
 
@@ -107,6 +107,18 @@ Browser seek behavior still matters: variable-rate test footage can return a dec
 Pose samples also retain `decodedFrameRawTime` and `sourceFrameDurationSeconds` when available, separately from their sampling cursor. Compact save/load preserves valid metadata; dataset JSON includes a `sourceFrameTimingAudit`. Repeated seeks into the same source image cannot count as separate Hold 10 dwell observations. Legacy samples without native metadata retain their existing interpretation, and malformed imported coordinates/validity flags cannot become valid COM measurements through JavaScript coercion.
 
 A rerun that finds no acceptable Start or pauses for review preserves the previous accepted timing, lane calibration, and dependent analysis. Discovered lane changes are committed only when a replacement Start is accepted, automatically or after frame review. Cancelling or failing before that point also preserves the prior analysis, including Finish. After a new Start commits, completed stages remain available and unfinished stages may need another run.
+
+## Lane Clock
+
+Automatic analysis first tries the lane clock. A worker decodes every frame of the local file, averages each one to a small colour grid, and looks for lights that change once, hold for the length of a climb, and change back. The start is the first frame showing the climbing colour; the finish is the first frame showing the return. Each edge is therefore known to about one frame.
+
+- **Several climbs.** Two climbers, or repeat climbs on one lane, are never guessed between. ClimbIQ lists them and commits nothing until you choose. A Start Body Zone you drew, an official total, or a time you already set can settle it without asking.
+- **Your own times.** Running the analysis again keeps every time you set or checked. If the lane light disagrees with them by more than 2 seconds, the light is not used.
+- **Official total.** If the light and an entered official total differ by more than 0.45 seconds, the run stops and shows both. Neither is changed.
+- **Confidence.** High and Medium results are accepted; anything less clear on a Medium result is shown beside the time. Low results are never accepted.
+- **Search window.** The default 0 to 12 second window applies only to the older search. A window you change limits both.
+
+When no usable light is found, the start and finish searches described below run instead. Add `?timing=cues` to the address to use them on any recording.
 
 ## Start Signal Detection
 
@@ -275,7 +287,7 @@ git pull --ff-only origin main
 
 Git synchronizes the app, but browser-saved attempts remain local to that computer. In **Attempt comparison**, choose **Export saved library** on the first computer and **Import session or library** on the second. Import merges by session ID: the newer saved copy wins, local-only attempts remain, and an analysis already open on screen is never silently replaced.
 
-Private videos are intentionally excluded from Git. You can upload a downloaded Drive video directly in the app. For the repeatable timing benchmark, keep original clips outside the project and set `CLIMBIQ_VIDEO_DIR` to their local folder. The default `node_modules/.climbiq-private-videos/` folder is for disposable copies; `npm ci` replaces `node_modules`. The runner supports the standard macOS Google Chrome location and uses the macOS temporary directory for its isolated profile; set `CLIMBIQ_CHROME` only if Chrome lives somewhere else.
+Private videos are intentionally excluded from Git. You can upload a downloaded Drive video directly in the app. For the repeatable timing benchmark, keep original clips outside the project and set `CLIMBIQ_VIDEO_DIR` to their local folder. The default `.private-media/private-videos/` folder is for disposable copies; `npm ci` replaces `node_modules`. The runner supports the standard macOS Google Chrome location and uses the macOS temporary directory for its isolated profile; set `CLIMBIQ_CHROME` only if Chrome lives somewhere else.
 
 For a full meet replay, open **Review & advanced tools** and enter the absolute source-time window for one race (for example, ignore before `590` and stop the start search at `610`). ClimbIQ analyzes one attempt at a time and limits automatic finish search to 30 seconds after the accepted start so later races and timer resets cannot leak into the result. Edited multi-camera footage is intentionally sent to review when the frame composition changes at the cue.
 

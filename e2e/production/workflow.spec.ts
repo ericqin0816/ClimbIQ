@@ -50,7 +50,7 @@ test("practice import, contact review, save, comparison replay and reload", asyn
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   await ready(page);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Compare two attempts");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Film the climb. Get the time.");
   await openPractice(page, "A");
   await reviewHold(page);
   await savePractice(page, 1);
@@ -59,8 +59,7 @@ test("practice import, contact review, save, comparison replay and reload", asyn
   await savePractice(page, 2);
   const nextStep = page.getByRole("region", { name: "Your next step", exact: true });
   await expect(nextStep.getByRole("link", { name: "Compare saved attempts" })).toHaveAttribute("href", "#attempt-comparison");
-  await page.getByText("Session details & saved analyses", { exact: true }).click();
-  await page.getByText("Session name and athlete details", { exact: true }).click();
+  await page.getByText("Name, athlete and notes", { exact: true }).click();
   await page.getByRole("textbox", { name: "Notes", exact: true }).fill("Synthetic workflow note; not a study observation.");
   await expect(nextStep.getByRole("link", { name: "Save this attempt" })).toBeAttached();
   await page.getByRole("button", { name: "Save Session", exact: true }).click();

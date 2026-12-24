@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "interpretation": "label is an official total and is the only thing that counts as measured accuracy. visualTotal was read by eye from the wall's own timer after it froze; it is independent of the light but is not an official result. Media are private and stay outside Git. Totals are never used by the engine.",
+  "clips": [
+    {
+      "file": "12.24.mov",
+      "sha256": "b981cc57f8d3d4fe9c57e4e6414f23457ad8bc7eb7cbec5a95c969707d21b333",
+      "label": 12.24,
+      "labelSource": "official total from the owner's file name",
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": true,
+      "notes": "Two climbers start together on two lit lanes. The left lane finishes; the right climber comes off and that light is still blue when the recording ends, so it has no total. The left climber's legs cover the light at the start. Wall timer digits are too blurred to read."
+    },
+    {
+      "file": "12.42.mov",
+      "sha256": "a69abec456b82a8ff3d42d0d1f95b1b6a4577256f2f614aa16dec6d6edcce3df",
+      "label": 12.42,
+      "labelSource": "official total from the owner's file name",
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": true,
+      "notes": "Left lane. The light is red while the climber gets ready, then green, blue for the climb, and green again. The climber's legs and a bag cover part of it at the start. The phone is picked up at about 38 s. Wall timer digits are too blurred to read."
+    },
+    {
+      "file": "12.96.mov",
+      "sha256": "1fcaf5a85929fc0e0f5987180199f79bd33ef516ce103cf9a0bcac89a9d08f1e",
+      "label": 12.96,
+      "labelSource": "official total from the owner's file name",
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": true,
+      "notes": "Left lane. The climber's feet and trousers cover the brightest part of the light until about 0.3 s after it turns blue, while the wall to the left already shows it."
+    },
+    {
+      "file": "IMG_8903.MOV",
+      "sha256": "eb7bbcb91565cee5b7242f69f085442d260e85ef12cd399fbd21eb60c37ef08c",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": 11.53,
+      "visualSource": "visually inspected: frozen wall timer digits read from the video",
+      "laneLight": true,
+      "notes": "Right lane in daylight, so the glow is faint. People walk between the phone and the wall before, during and after the climb. The unused left timer runs on with the same start; it puts this start between 4.1 and 4.3 s."
+    },
+    {
+      "file": "IMG_9075.MOV",
+      "sha256": "12a1189c069d832b6bcb1f38176786a7abd0cbb88da234bc9c0d1e53881602e5",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": 11.31,
+      "visualSource": "visually inspected: frozen wall timer digits read from the video",
+      "laneLight": true,
+      "notes": "Right lane. A face fills the upper half of the picture until just after the start and again near 18 s. The wall timers put the start between 8.5 and 8.6 s."
+    },
+    {
+      "file": "IMG_9076.MOV",
+      "sha256": "4b9c8ce7367b0c64970a8df5a0474e385e3e27c7d3eb28f8977bd0b3186f3e8a",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": 11.31,
+      "visualSource": "visually inspected: frozen wall timer digits read from the video",
+      "laneLight": true,
+      "notes": "Right lane. A face covers the upper left until about 3 s and a spectator sits in front of the left lane throughout. The wall timers put the start between 2.9 and 3.0 s. After 18 s the phone is handled."
+    },
+    {
+      "file": "IMG_9077.MOV",
+      "sha256": "e6fdd0a8db01396342d8ba5a95474d8b4e3f17459f83d9da30dbfeb9c3b571e1",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": 10.96,
+      "visualSource": "visually inspected: frozen wall timer digits read from the video",
+      "laneLight": true,
+      "notes": "Right lane starts and finishes. Another climber is already on the left lane and does not finish; two people sit in front. The phone moves after about 15 s."
+    },
+    {
+      "file": "IMG_9199.MOV",
+      "sha256": "c906a632d57519e75a8ea95da28a1059a613b7bdb0d63781681b6c71ece8ec26",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": 10.41,
+      "visualSource": "visually inspected: frozen wall timer digits read from the video",
+      "laneLight": true,
+      "notes": "Right lane. A face covers the lower left throughout. The light is at the bottom edge of the picture and is partly covered by the climber's feet at the start. The phone is picked up after about 24 s."
+    },
+    {
+      "file": "public-chamonix-attempt-1552.mp4",
+      "sha256": "6fa9c92c070bcdd120548f7397bb81ecc62846df20238e6245c773520a8e9176",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-attempt-1652.mp4",
+      "sha256": "34d3554380da57f120455777a2dc6c80dfe2aae61a89226684be7f711b548afa",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-attempt-1745.mp4",
+      "sha256": "057e222777f7817a7f19cc9cd9b0f2f4c7891261b21aead8029c823f1c223ae7",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-attempt-702.mp4",
+      "sha256": "cc6ad421b72163e00f4d636205009d2062902936017a83717e094cf3093e9c99",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-attempt-816.mp4",
+      "sha256": "e5325da30186c3f0ba163c0c4f05c59e11024cd28c3040b7bcc02dda20cf5ff3",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-race-0555.mp4",
+      "sha256": "d33c99b755631ff18400b4a96926e9dbfbf3653267579233508163c581578d33",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-race-0570.mp4",
+      "sha256": "827abd71fa5acba044aab3d156ba70e77bb8cbda4cffe9076b5927e428571f41",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-chamonix-race-0590-attempt.mp4",
+      "sha256": "4418ea8bf44c41c96d80e99f8413d320776e55922acf204811ef20238f91e0fe",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-hunt-599-0000-0035.mp4",
+      "sha256": "599c77deea0dc06d0fbb5c01709c3f3d195e4f82e63f1d4c6b5868dbaf094d54",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-krakow-0720-0780.mp4",
+      "sha256": "e186470bd852745b74fbfb2d03ede6e13f336d96a56153c75ba235fb4f6dbafd",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    },
+    {
+      "file": "public-krakow-attempt-0750.mp4",
+      "sha256": "7abc8f12697a4f80db14bf0932b742f87e11a3e19fe18a56d8f1b8f2b8863cef",
+      "label": null,
+      "labelSource": null,
+      "visualTotal": null,
+      "visualSource": null,
+      "laneLight": false,
+      "notes": "Public competition broadcast clip with camera cuts and graphics. No floor lane light of the armed, running, armed kind is known here, so any total must be absent or Low."
+    }
+  ]
+}

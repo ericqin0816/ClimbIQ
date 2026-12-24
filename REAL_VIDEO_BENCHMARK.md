@@ -9,7 +9,35 @@ and explicit lane-selection workflows. It retains abstentions and failed
 experiments. The release snapshots below are historical; their acceptance and
 tracking counts are not current accuracy estimates.
 
-## Current release snapshot: 0.27.x
+## Current release: 0.31.0, lane clock
+
+Totals are compared with a known total for eight private phone recordings. Three
+totals are official. Five were read by eye from the wall timer in the video.
+
+| Recording | Known total | Source | Version 0.30.0 | Version 0.31.0 |
+| --- | ---: | --- | --- | ---: |
+| 12.24 | 12.24 s | Official | Asked which lane | 12.241 s |
+| 12.42 | 12.42 s | Official | Suggested a start 7 s too early | 12.449 s |
+| 12.96 | 12.96 s | Official | 12.983 s | 12.965 s |
+| IMG_8903 | 11.53 s | Wall timer | Start only | 11.538 s |
+| IMG_9075 | 11.31 s | Wall timer | Needed review | 11.304 s |
+| IMG_9076 | 11.31 s | Wall timer | Needed review | 11.337 s |
+| IMG_9077 | 10.96 s | Wall timer | Needed review | 10.968 s |
+| IMG_9199 | 10.41 s | Wall timer | 10.404 s | 10.403 s |
+
+Limits:
+
+- All eight climbs are on one wall and were used while building the lane clock.
+  This is a development result, not an accuracy estimate for other gyms.
+- A total can hide equal errors at both ends. Individual start and finish frames
+  have no independent labels.
+- Tested in desktop Chrome on Windows. An iPhone and the iOS app were not tested.
+
+Run `npm run benchmark:lane-clock` for the engine alone, or `npm run
+benchmark:timing` for the whole app. Labels are in
+[labeled-climbs.json](benchmarks/labeled-climbs.json).
+
+## Earlier release snapshot: 0.27.x
 
 - Five-original full workflows pass: two Starts and one Finish are automatically
   accepted; the other boundaries require review. These are acceptance counts,

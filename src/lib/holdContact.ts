@@ -7,6 +7,7 @@ import type {
   WallPoint,
 } from "../types";
 import { STANDARD_SPEED_HOLDS, type StandardSpeedHoldId } from "./standardSpeedRoute";
+import { holdOnWall } from "./holdPositions";
 import { projectImagePointToWall, validateWallCalibration } from "./wallCalibration";
 import { sourceSampleTime, uniqueSourceFrameSamples } from "./sourceSampleTiming";
 
@@ -75,7 +76,8 @@ export interface HoldContactDetectionResult {
 }
 
 export interface HoldContactDetectionOptions {
-  /** Actual registered hold centers, replacing the translated diagram neighborhood. */
+  /** Hold centers seen in the video or placed by a wall measured from its holds,
+   * replacing the translated diagram neighborhood. */
   observedRouteHolds?: readonly ObservedRouteHold[];
   /** Contact review only: allow a directly registered target just beyond an approximate side edge. */
   allowApproximateEdgeProjection?: boolean;
@@ -573,7 +575,7 @@ function resolveRouteContext(
   if (!Number.isInteger(id) || id < 1 || id > STANDARD_SPEED_HOLDS.length) {
     return undefined;
   }
-  const target = STANDARD_SPEED_HOLDS[id - 1];
+  const target = STANDARD_SPEED_HOLDS[id - 1], targetWall = holdOnWall(target.id, calibration);
   if (observedHolds) {
     const ids = new Set(observedHolds.map(entry => entry.id));
     const observedTarget = observedHolds.find(entry => entry.id === id);
@@ -590,10 +592,13 @@ function resolveRouteContext(
     targetHoldId: target.id,
     // A manual target correction translates the route neighbourhood too, so
     // nearby-hold disambiguation remains useful without overriding the user.
-    holds: STANDARD_SPEED_HOLDS.map(entry => ({ id: entry.id, wall: {
-      xMeters: entry.wall.xMeters + hold.xMeters - target.wall.xMeters,
-      yMeters: entry.wall.yMeters + hold.yMeters - target.wall.yMeters,
-    } })),
+    holds: STANDARD_SPEED_HOLDS.map(entry => {
+      const wall = holdOnWall(entry.id, calibration);
+      return { id: entry.id, wall: {
+        xMeters: wall.xMeters + hold.xMeters - targetWall.xMeters,
+        yMeters: wall.yMeters + hold.yMeters - targetWall.yMeters,
+      } };
+    }),
     observed: false,
   };
 }

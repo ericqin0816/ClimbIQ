@@ -65,7 +65,7 @@ deleting files that the browser might still be writing. It never searches for or
 deletes historical profiles.
 
 The upload, cancellation, finish-review, real-video timing, and coaching runners
-use this helper. Existing test assertions and workflow modes are retained.
+use this helper.
 
 - `CLIMBIQ_CHROME` overrides the Chrome executable.
 - `CLIMBIQ_E2E_URL` selects the app URL in each runner.
@@ -88,10 +88,27 @@ identity mismatches, timeout cleanup, and invalid configuration without running
 video inference. For a short real-browser interruption smoke:
 
 ```sh
-node e2e/analysis-cancellation.mjs --stage-only=start
+node e2e/analysis-cancellation.mjs --only=cues-start
 ```
 
-`--stage-only` accepts `start`, `detail`, `motion`, `target`, `finish`, or `pose`.
-It explicitly selects a single cancellation phase. Omit it to keep the full
-cancellation, prior-evidence, and replacement suite; `--target-only` and
-`--rerun-only` retain their existing behavior.
+## Real-video suites
+
+`suite.mjs` runs the cancellation, finish-review, analysis-transaction and
+timing-scope suites. Each is a list of independent phases, and every phase owns
+its browser and profile. They need the private clips and a production preview
+that is not rebuilt while they run.
+
+| Command | Covers |
+| --- | --- |
+| `npm run test:cancellation` | cancelling at every stage, earlier results restored, video replaced mid-run |
+| `npm run test:finish-review` | automatic and manual pad review, rescans, saving, another climber's lane |
+| `npm run test:analysis-transaction` | a rerun replaces everything together or nothing, and keeps the user's own times |
+| `npm run benchmark:timing-scope` | timing-only and full agree exactly; timing-only skips tracking work |
+
+- `--only=name,name` runs some phases. An unknown name lists them all.
+- `--jobs=N` sets how many run at once: four by default, and at most. Use
+  `--jobs=1` for timing-scope durations worth quoting.
+- `?timing=cues` forces the search for separate start and finish cues. Phases
+  that test this fallback for walls without a readable lane light open the app
+  with it; the others use the lane clock, like a visitor.
+- `CLIMBIQ_VIDEO_DIR` and `CLIMBIQ_RECOVERY_VIDEO` point at the clips.

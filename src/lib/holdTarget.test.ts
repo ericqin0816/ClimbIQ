@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { NormalizedZone } from "../types";
 import type { RouteAlignmentResult } from "./routeAlignment";
 import { resolveHold10Target } from "./holdTarget";
-import { getStandardSpeedHold, projectStandardSpeedHoldToImage } from "./standardSpeedRoute";
+import { getStandardSpeedHold, projectStandardSpeedHoldToImage, projectWallPointToImage } from "./standardSpeedRoute";
+import { SPEED_ROUTE_BOLTS } from "./speedRouteBoltGrid";
 import { buildWallCalibration } from "./wallCalibration";
 
 const fullFrameCalibration = buildWallCalibration([
@@ -145,6 +146,28 @@ describe("Hold 10 target resolution", () => {
       imagePoint: { x: 0.62, y: 0.44 },
       wallTarget: { xMeters: 1.86, yMeters: 8.4 },
     });
+  });
+
+  it("labels a Hold 10 that was placed but not seen, and keeps its neighbours for contact review", () => {
+    const calibration = { ...fullFrameCalibration, source: "automatic-approximate" as const, holdFit: { matchedHolds: 17, neighbourHolds: 12, medianResidualMeters: 0.03 } };
+    const holds = SPEED_ROUTE_BOLTS.map(bolt => {
+      const image = projectWallPointToImage(bolt.wall, calibration);
+      return bolt.id === 10 ? { holdId: bolt.id, originalImage: image, image, projected: true as const } : { holdId: bolt.id, originalImage: image, image, observedImage: image };
+    });
+    const visualAlignment = { ...alignedRoute(holds[9].image, SPEED_ROUTE_BOLTS[9].wall), holds, hold10Projected: true as const };
+    const result = resolveHold10Target({ calibration, visualAlignment });
+
+    expect(result.source).toBe("wall-scale");
+    expect(result.reason).toContain("not seen directly");
+    expect(result.observedRouteHolds).toHaveLength(20);
+    // A Hold 10 that was seen keeps the stronger label, and a manual zone still wins.
+    expect(resolveHold10Target({ calibration, visualAlignment: { ...visualAlignment, hold10Projected: undefined } }).source).toBe("visual-alignment");
+    expect(resolveHold10Target({ manualZone: zone({}), calibration, visualAlignment }).source).toBe("manual-zone");
+  });
+
+  it("uses the published Hold 10 height, not the stretched diagram, on a hold-measured wall", () => {
+    const calibration = { ...fullFrameCalibration, source: "automatic-approximate" as const, holdFit: { matchedHolds: 17, neighbourHolds: 12, medianResidualMeters: 0.03 } };
+    expect(resolveHold10Target({ calibration })).toMatchObject({ source: "standard-template", wallTarget: SPEED_ROUTE_BOLTS[9].wall });
   });
 
   it("keeps a valid manual Hold 10 zone authoritative over visual registration", () => {

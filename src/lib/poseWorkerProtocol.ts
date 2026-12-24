@@ -10,7 +10,7 @@ export const POSE_TRACKER_OPTIONS = {
 };
 
 export type PoseWorkerRequest =
-  | { id: number; kind: "initialize"; model: Uint8Array; wasmBase: string }
+  | { id: number; kind: "initialize"; model: Uint8Array; wasmBase: string; numPoses?: number }
   | { id: number; kind: "detect"; image: ImageBitmap; timestamp: number };
 
 export type PoseWorkerResponse =

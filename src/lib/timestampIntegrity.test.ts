@@ -3,6 +3,7 @@ import type { TimestampMarker } from "../types";
 import {
   applyTimestampAcceptance,
   clearMarkerTimestamp,
+  restoreUserMarkers,
   sanitizeTimestampSequence,
   timestampAcceptanceAudit,
 } from "./timestampIntegrity";
@@ -216,3 +217,21 @@ function populated(): TimestampMarker[] {
 function marker(id: TimestampMarker["id"], label: string, rawTime: number, climbTime: number): TimestampMarker {
   return { id, label, rawTime, climbTime, source: "Manual", confidence: "Medium" };
 }
+
+describe("rerunning over the user's own markers", () => {
+  const blank = (id: TimestampMarker["id"]): TimestampMarker => ({ id, label: id, rawTime: null, climbTime: null, source: "Not set", confidence: "None" });
+  const at = (id: TimestampMarker["id"], rawTime: number, acceptanceMode: TimestampMarker["acceptanceMode"]): TimestampMarker =>
+    ({ ...blank(id), rawTime, climbTime: 0, source: "Manual", confidence: "Medium", acceptanceMode });
+
+  it("keeps a corrected finish and reviewed Hold 10 against the new start", () => {
+    const previous = [at("startSignal", 5, "automatic"), at("hold10", 9, "frame-review"), at("finishPad", 15.2, "manual-entry")];
+    const rerun = [at("startSignal", 5.1, "automatic"), blank("hold10"), blank("finishPad")];
+    expect(restoreUserMarkers(rerun, previous, 30).map(marker => [marker.rawTime, marker.climbTime]))
+      .toEqual([[5.1, 0], [9, 3.9], [15.2, 10.1]]);
+  });
+  it("drops automatic markers and any that no longer fit the climb", () => {
+    const previous = [at("startSignal", 5, "automatic"), at("hold10", 9, "automatic"), at("finishPad", 15.2, "manual-entry")];
+    const rerun = [at("startSignal", 21, "automatic"), blank("hold10"), blank("finishPad")];
+    expect(restoreUserMarkers(rerun, previous, 40).map(marker => marker.rawTime)).toEqual([21, null, null]);
+  });
+});

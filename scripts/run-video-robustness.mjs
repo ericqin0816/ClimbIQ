@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import { VIDEO_VARIATIONS, assessVideoVariation, benchmarkFailureMessage, buildVideoVariationArgs, videoVariationName } from "./lib/video-robustness.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const sourceDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? path.join(root, "node_modules/.climbiq-private-videos"));
+const sourceDirectory = path.resolve(process.env.CLIMBIQ_VIDEO_DIR ?? path.join(root, ".private-media/private-videos"));
 // Generated private media stays in an ignored, dedicated directory.
-const outputDirectory = path.join(root, "node_modules/.climbiq-robustness");
+const outputDirectory = path.join(root, ".private-media/robustness");
 const bundledFfmpeg = path.join(root, "node_modules/.climbiq-tools/imageio_ffmpeg/binaries/ffmpeg-win-x86_64-v7.1.exe");
 const ffmpeg = process.env.CLIMBIQ_FFMPEG ?? (process.platform === "win32" ? bundledFfmpeg : "ffmpeg");
 const args = process.argv.slice(2);

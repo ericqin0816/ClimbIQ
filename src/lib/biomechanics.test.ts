@@ -9,6 +9,7 @@ import {
   REPEATED_COM_FRAME_WARNING,
   isTrajectoryFrameExcluded,
   buildMetricChunks,
+  smoothTrajectory,
 } from "./biomechanics";
 import { buildWallCalibration, validateWallCalibration } from "./wallCalibration";
 
@@ -20,8 +21,8 @@ const calibration = buildWallCalibration([
 ], 0, true);
 
 describe("weighted COM", () => {
-  it("defaults phone-video tracking to the benchmarked 5 fps rate", () => {
-    expect(DEFAULT_BIOMECHANICS_SETTINGS.sampleFps).toBe(5);
+  it("defaults phone-video tracking to the benchmarked 10 fps rate", () => {
+    expect(DEFAULT_BIOMECHANICS_SETTINGS.sampleFps).toBe(10);
   });
 
   it("uses segment masses that sum to one", () => {
@@ -192,6 +193,57 @@ describe("trajectory kinematics", () => {
     expect(result.metrics.pathLengthMeters).toBeCloseTo(Math.hypot(0.1, 0.1) * 2, 6);
     expect(result.metrics.averageSpeedMps).toBeCloseTo(Math.SQRT2, 6);
     expect(result.warnings.some((warning) => warning.includes("excluded before smoothing"))).toBe(true);
+  });
+
+  it("does not let one wrong first pose condemn the correct frames after it", () => {
+    const frames = [frame(0, 2.5, 6), ...[0.1, 0.2, 0.3, 0.4].map((time) => frame(time, 1.5, 1 + time))];
+    const result = applyTrajectoryKinematics(frames, DEFAULT_BIOMECHANICS_SETTINGS, calibration);
+
+    expect(result.frames.map((sample) => isTrajectoryFrameExcluded(sample))).toEqual([true, false, false, false, false]);
+    expect(result.metrics.averageSpeedMps).toBeCloseTo(1, 6);
+  });
+
+  it("does not mistake centimetre noise between close frames for a sprint", () => {
+    const frames = [0, 0.016, 0.033, 0.05].map((time, index) => frame(time, 1.5 + (index % 2) * 0.12, 1));
+    const result = applyTrajectoryKinematics(frames, DEFAULT_BIOMECHANICS_SETTINGS, calibration);
+    expect(result.metrics.validFrames).toBe(4);
+  });
+
+  it("smooths noisy steady climbing without lag and resists an isolated outlier", () => {
+    const noise = [0.04, -0.05, 0.02, -0.03, 0.05, -0.02, 0.03, -0.04, 0.01, -0.01, 0.05, -0.05, 0.02, -0.02];
+    const times = noise.map((_, index) => index / 10);
+    const values = times.map((time, index) => 2 + 1.5 * time + noise[index] + (index === 7 ? 0.3 : 0));
+    const smoothed = smoothTrajectory(times, values);
+    const rms = (errors: number[]) => Math.sqrt(errors.reduce((sum, error) => sum + error * error, 0) / errors.length);
+
+    expect(rms(smoothed.map((sample, index) => sample.position - 2 - 1.5 * times[index]))).toBeLessThan(0.045);
+    const bias = smoothed.reduce((sum, sample, index) => sum + sample.position - 2 - 1.5 * times[index], 0) / smoothed.length;
+    expect(Math.abs(bias)).toBeLessThan(0.02);
+    smoothed.forEach((sample) => expect(Math.abs(sample.velocity - 1.5)).toBeLessThan(0.75));
+  });
+
+  it("leaves an unseen stretch without a position, speed, or path", () => {
+    const frames = Array.from({ length: 12 }, (_, index) => index >= 4 && index <= 7
+      ? { ...frame(index / 10, 1.5, 0), valid: false, wallCom: undefined, imageCom: undefined }
+      : frame(index / 10, 1.5, 1 + index / 10));
+    const result = applyTrajectoryKinematics(frames, DEFAULT_BIOMECHANICS_SETTINGS, calibration);
+
+    result.frames.slice(4, 8).forEach((sample) => {
+      expect(sample.smoothedWallCom).toBeUndefined();
+      expect(sample.speedMps).toBeUndefined();
+    });
+    expect(result.metrics.pathLengthMeters).toBeCloseTo(0.6, 6);
+    expect(buildMetricChunks(result.frames)).toHaveLength(2);
+  });
+
+  it("tolerates a small overhang of an inferred lane edge but not of marked corners", () => {
+    const frames = [0, 0.1, 0.2].map((time) => frame(time, -0.12, 2 + time));
+    const inferred = { ...calibration, source: "automatic-approximate" as const, confidence: "Low" as const };
+
+    expect(applyTrajectoryKinematics(frames, DEFAULT_BIOMECHANICS_SETTINGS, inferred).metrics.validFrames).toBe(3);
+    expect(applyTrajectoryKinematics(frames, DEFAULT_BIOMECHANICS_SETTINGS, calibration).metrics.validFrames).toBe(0);
+    const far = frames.map((sample) => ({ ...sample, wallCom: { ...sample.wallCom!, xMeters: -0.6 } }));
+    expect(applyTrajectoryKinematics(far, DEFAULT_BIOMECHANICS_SETTINGS, inferred).metrics.validFrames).toBe(0);
   });
 
   it("uses extrapolated frames as hard path boundaries", () => {

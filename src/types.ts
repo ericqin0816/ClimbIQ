@@ -292,6 +292,8 @@ export interface WallCalibration {
   /** Automatic calibration is intentionally never presented as manual-quality. */
   confidence?: "High" | "Medium" | "Low";
   reason?: string;
+  /** Present when the wall was measured from the climbing holds themselves. */
+  holdFit?: { matchedHolds: number; neighbourHolds: number; medianResidualMeters: number };
 }
 
 export interface PoseLandmarkPoint extends NormalizedPoint {

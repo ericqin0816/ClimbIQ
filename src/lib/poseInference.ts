@@ -19,7 +19,7 @@ export interface PoseInferenceBackend {
   close(): void;
 }
 
-export async function createPoseInference(model: Uint8Array, wasmBase: string, signal?: AbortSignal, mode: PoseExecutionMode = "main-thread"): Promise<PoseInferenceBackend> {
+export async function createPoseInference(model: Uint8Array, wasmBase: string, signal?: AbortSignal, mode: PoseExecutionMode = "main-thread", numPoses: number = POSE_TRACKER_OPTIONS.numPoses): Promise<PoseInferenceBackend> {
   if (signal?.aborted) throw new DOMException("Pose inference cancelled.", "AbortError");
   let fallbackReason: string | undefined;
   if (mode !== "main-thread") {
@@ -30,7 +30,7 @@ export async function createPoseInference(model: Uint8Array, wasmBase: string, s
         client = createPoseWorkerClient(worker, signal);
         const readyClient = client;
         const copy = model.slice();
-        const ready = await client.request({ kind: "initialize", model: copy, wasmBase }, [copy.buffer]);
+        const ready = await client.request({ kind: "initialize", model: copy, wasmBase, numPoses }, [copy.buffer]);
         if (ready.kind !== "ready") throw new Error("Pose worker returned an unexpected initialization response.");
         return {
           backend: "worker",
@@ -57,7 +57,7 @@ export async function createPoseInference(model: Uint8Array, wasmBase: string, s
   const { FilesetResolver, PoseLandmarker } = await import("@mediapipe/tasks-vision");
   const vision = await FilesetResolver.forVisionTasks(wasmBase);
   if (signal?.aborted) throw new DOMException("Pose inference cancelled.", "AbortError");
-  const landmarker = await PoseLandmarker.createFromOptions(vision, { ...POSE_TRACKER_OPTIONS, baseOptions: { modelAssetBuffer: model, delegate: "CPU" } });
+  const landmarker = await PoseLandmarker.createFromOptions(vision, { ...POSE_TRACKER_OPTIONS, numPoses, baseOptions: { modelAssetBuffer: model, delegate: "CPU" } });
   if (signal?.aborted) {
     landmarker.close();
     throw new DOMException("Pose inference cancelled.", "AbortError");

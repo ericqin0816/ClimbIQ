@@ -15,6 +15,7 @@ scope.onmessage = async ({ data }) => {
       const vision = await FilesetResolver.forVisionTasks(data.wasmBase, true);
       landmarker = await PoseLandmarker.createFromOptions(vision, {
         ...POSE_TRACKER_OPTIONS,
+        numPoses: data.numPoses ?? POSE_TRACKER_OPTIONS.numPoses,
         canvas: new OffscreenCanvas(1, 1),
         baseOptions: { modelAssetBuffer: data.model, delegate: "CPU" },
       });

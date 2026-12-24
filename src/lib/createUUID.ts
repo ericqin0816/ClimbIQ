@@ -1,6 +1,6 @@
 interface UUIDCrypto {
   randomUUID?: () => string;
-  getRandomValues?: (bytes: Uint8Array) => Uint8Array;
+  getRandomValues?: (bytes: Uint8Array<ArrayBuffer>) => Uint8Array<ArrayBuffer>;
 }
 
 /** Secure UUID v4, including iOS 15.0–15.3 where randomUUID is unavailable. */

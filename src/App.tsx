@@ -16,7 +16,10 @@ import { MobileWorkflow, NextStepCard } from "./components/MobileWorkflow";
 import { StartBodyRegionEditor } from "./components/StartBodyRegionEditor";
 import RecordingGuide from "./components/RecordingGuide";
 import SavedAttemptsPanel from "./components/SavedAttemptsPanel";
-import AnalysisActivity from "./components/AnalysisActivity";
+import AnalysisActivity, { AnalysisWall, TrackingProgress } from "./components/AnalysisActivity";
+import LanePicker from "./components/LanePicker";
+import TimerDigits from "./components/TimerDigits";
+import WallReadout from "./components/WallReadout";
 import VideoAttachmentChoice from "./components/VideoAttachmentChoice";
 import type { PreparedVideo } from "./lib/preparedVideo";
 import { VideoSessionController } from "./lib/videoSessionController";
@@ -59,10 +62,13 @@ import type { Hold10SecondPassResult } from "./lib/hold10SecondPass";
 import type { Hold10TargetResolution } from "./lib/holdTarget";
 import { resolveHold10Target } from "./lib/holdTarget";
 import { analyzePoseVideo, PoseAnalysisCancelledError } from "./lib/poseAnalysis";
+import { chooseLaneClock, laneClockDetection, OWN_TIMES_DISAGREE, type LaneChoice, type LaneClockDecision } from "./lib/laneClock/chooseLaneClock";
+import type { LaneClock } from "./lib/laneClock/types";
 import { analyzeRouteSplits } from "./lib/routeSplits";
-import { resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
+import { DEFAULT_ANALYSIS_SESSION_SETTINGS, resolveStartSearchWindow, sanitizeAnalysisSessionSettings } from "./lib/analysisSettings";
 import {
   alignStandardSpeedRouteWithFallback,
+  describeProjectedHolds,
   type RouteAlignmentResult,
 } from "./lib/routeAlignment";
 import { fuseStartEvidence, requireContinuousStartScene, type FusedStartDecision, type StartEvidence } from "./lib/startSignalFusion";
@@ -71,7 +77,7 @@ import { assessFinishLaneIdentity, clearAutomaticLaneBiomechanics, clearAutomati
 import { canContinueSuggestedLaneRun, clearAthleteDependentMarkers, hasFreshLaneRunContext, laneRunContextKey } from "./lib/athleteLaneContext";
 import { assessAutomaticStartBodyAudit } from "./lib/startBodyAudit";
 import { deriveAutomaticStartBodyZone, resolveAnalysisBodyZone } from "./lib/startRegion";
-import { applyTimestampAcceptance, clearMarkerTimestamp, sanitizeTimestampSequence } from "./lib/timestampIntegrity";
+import { applyTimestampAcceptance, clearMarkerTimestamp, isUserMarker, restoreUserMarkers, sanitizeTimestampSequence } from "./lib/timestampIntegrity";
 import { finishPrecisionNote, timingConfidence } from "./lib/timingEvidence";
 import { captureFrame, captureVideoPixels, clamp, hasUsableVideoMetadata, roundTime, sampleFrameAt, sampleZoneOpponentColor, seekTo, seekToFrameObservation } from "./lib/videoFrameSampler";
 import { getVideoUiState } from "./lib/videoUiState";
@@ -185,7 +191,7 @@ interface PendingAutomaticAnalysisContext {
 
 interface AutomaticFinishOutcome {
   rawTime: number;
-  zone: NormalizedZone;
+  zone?: NormalizedZone;
   calibration: StartLightCalibration;
   confidence: Confidence;
   accepted: boolean;
@@ -267,6 +273,10 @@ function App() {
 
   const [startSearchStart, setStartSearchStart] = useState(0);
   const [startSearchEnd, setStartSearchEnd] = useState(12);
+  // The default window only limits the older search. One the user set applies everywhere.
+  const startWindowChosenRef = useRef(false);
+  const [laneChoice, setLaneChoice] = useState<(LaneChoice & { frames: number }) | null>(null);
+  const [laneConcern, setLaneConcern] = useState<string | null>(null);
   const [startSensitivity, setStartSensitivity] = useState<Sensitivity>("medium");
   const [startLightVisibility, setStartLightVisibility] = useState<"clear" | "blocked">("clear");
   const [startDetectionProfile, setStartDetectionProfile] = useState<StartDetectionProfile>("auto");
@@ -287,6 +297,8 @@ function App() {
   const [movementRunning, setMovementRunning] = useState(false);
   const [movementPreviewFrames, setMovementPreviewFrames] = useState<Record<string, CandidatePreviewFrames>>({});
   const [movementPreviewRunning, setMovementPreviewRunning] = useState(false);
+  const [reviewToolsOpen, setReviewToolsOpen] = useState(false);
+  const previewedMovementRef = useRef<FirstMovementDetectionResult | null>(null);
 
   const [officialTotalTime, setOfficialTotalTime] = useState("");
   const [finishResult, setFinishResult] = useState<StartSignalDetectionResult | null>(null);
@@ -400,6 +412,10 @@ function App() {
       return;
     }
 
+    // Eighteen seeks can hold a large video for many seconds, so they wait until
+    // the review tools that show them are open and nothing else needs the player.
+    if (!reviewToolsOpen || autoAnalysisRunning || previewedMovementRef.current === movementResult) return;
+
     let cancelled = false;
     setMovementPreviewFrames({});
     setMovementPreviewRunning(true);
@@ -417,6 +433,7 @@ function App() {
             setMovementPreviewFrames({ ...previews });
           }
         }
+        if (!cancelled) previewedMovementRef.current = movementResult;
       },
       "Movement candidate previews ready. Video restored to previous position.",
     )
@@ -433,8 +450,9 @@ function App() {
 
     return () => {
       cancelled = true;
+      setMovementPreviewRunning(false);
     };
-  }, [metadata?.metadataLoaded, movementResult]);
+  }, [autoAnalysisRunning, metadata?.metadataLoaded, movementResult, reviewToolsOpen]);
 
   const startSignalRaw = useMemo(() => {
     return getTimestamp(timestamps, "startSignal").rawTime;
@@ -646,6 +664,9 @@ function App() {
     setMovementPreviewRunning(false);
     setStartSearchStart(0);
     setStartSearchEnd(12);
+    startWindowChosenRef.current = false;
+    setLaneChoice(null);
+    setLaneConcern(null);
     setStartSignalOffset(0);
     setFirstMovementOffset(0);
     setStartLightVisibility("clear");
@@ -1674,16 +1695,34 @@ function App() {
     try {
       await runWithVideoRestore(
         video,
-        () => detectAndMaybeAcceptFinish(
-          video,
-          startSignalRaw,
-          zones.startLight,
-          startLightCalibration,
-          "Accepted by automatic finish detection.",
-          undefined,
-          setFinishStatus,
-          automaticLaneCandidatesRef.current,
-        ),
+        async () => {
+          const measured = await measureLaneClock(video, { start: startSignalRaw }, undefined, setFinishStatus);
+          const lane = measured?.decision;
+          if (measured && lane?.kind === "accept") {
+            const finish = laneClockDetection(lane.clock, "finish", measured.frames);
+            setFinishResult(finish);
+            acceptTimestamp("finishPad", finish.rawTime!, "Finish light detection", finish.confidence, {
+              detectedRawTime: finish.rawTime, note: finish.reason, observationIntervalSeconds: finish.observationIntervalSeconds,
+            });
+            setFinishStatus(`Finish light at ${finish.rawTime!.toFixed(3)}s.`);
+            return;
+          }
+          if (lane?.kind === "choose" || lane?.kind === "disagrees") {
+            if (lane.kind === "choose") setLaneChoice({ ...lane, frames: measured!.frames });
+            setFinishStatus(lane.reason);
+            return;
+          }
+          await detectAndMaybeAcceptFinish(
+            video,
+            startSignalRaw,
+            zones.startLight,
+            startLightCalibration,
+            "Accepted by automatic finish detection.",
+            undefined,
+            setFinishStatus,
+            automaticLaneCandidatesRef.current,
+          );
+        },
         "Automatic finish detection complete. Video restored to previous position.",
         "finish detection",
       );
@@ -2049,7 +2088,45 @@ function App() {
     };
   }
 
-  async function runAutomaticAnalysis() {
+  /**
+   * Read the whole climb from the lane's own light. Returns null when frames
+   * could not be read, so the older cue-by-cue search can still try.
+   */
+  async function measureLaneClock(video: HTMLVideoElement, own: { start?: number; finish?: number }, signal?: AbortSignal, onStatus = setAutoAnalysisStatus as (message: string) => void):
+    Promise<{ decision: LaneClockDecision; frames: number } | null> {
+    const file = videoFileRef.current;
+    // ?timing=cues forces the older search, to test or compare it on a wall that has lights.
+    if (!file || new URLSearchParams(location.search).get("timing") === "cues") return null;
+    const body = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+    const climber = body && { x: body.x1, y: body.y1, width: body.x2 - body.x1, height: body.y2 - body.y1 };
+    const startWindow = startWindowChosenRef.current
+      ? { start: startSearchStart, end: startSearchEnd > startSearchStart ? startSearchEnd : video.duration } : undefined;
+    try {
+      const { analyzeLaneClock } = await import("./lib/laneClock/analyzeLaneClock");
+      const result = await analyzeLaneClock(file, {
+        signal, startWindow, climber,
+        onProgress: (stage, fraction) => onStatus(stage === "fit"
+          ? "Matching the lane lights to your climb…"
+          : `Reading every frame for the lane lights: ${Math.round(fraction * 100)}/100…`),
+      });
+      return {
+        decision: chooseLaneClock(result, { climber, officialTotalSeconds: Number(officialTotalTime) || undefined,
+          ownStart: own.start === undefined ? undefined : own.start - startSignalOffset, ownFinish: own.finish }),
+        frames: result.frameCount,
+      };
+    } catch (error) {
+      if (signal?.aborted) throw new PoseAnalysisCancelledError();
+      console.warn("Lane clock unavailable; using the cue search instead", error);
+      return null;
+    }
+  }
+
+  /** The user said which climb is theirs, so this one replaces whatever was there. */
+  function takeLaneChoice(clock: LaneClock) {
+    if (laneChoice && !videoAnalysisRunning) void runAutomaticAnalysis({ clock, frames: laneChoice.frames });
+  }
+
+  async function runAutomaticAnalysis(picked?: { clock: LaneClock; frames: number }) {
     const video = videoRef.current;
     if (!video || !metadata?.metadataLoaded) {
       setAutoAnalysisStatus("Load a video and wait for its metadata first.");
@@ -2082,6 +2159,7 @@ function App() {
       setFinishResult(finishResult);
       setFinishStatus(finishStatus);
       setStartEvidenceStatus(startEvidenceStatus);
+      setLaneConcern(laneConcern);
       setHold10SecondPass(hold10SecondPass);
       setSecondPassStatus(secondPassStatus);
       setTimestampReview(timestampReview);
@@ -2089,8 +2167,16 @@ function App() {
       automaticLaneCandidatesRef.current = previousLaneCandidates;
       automaticLaneRunContextRef.current = previousLaneRunContext;
     };
+    // Times the user set or checked survive a rerun, unless they just picked another climb.
+    const ownTime = (id: TimestampMarker["id"]) => {
+      const marker = getTimestamp(timestamps, id);
+      return !picked && isUserMarker(marker) ? marker.rawTime : undefined;
+    };
+    const ownStart = ownTime("startSignal"), ownFinish = ownTime("finishPad");
     let startReplacementCommitted = false;
     closeTimestampReview();
+    setLaneChoice(null);
+    setLaneConcern(null);
     const abortController = new AbortController();
     analysisRuns.automatic = abortController;
     setAutoAnalysisRunning(true);
@@ -2111,6 +2197,66 @@ function App() {
       await runWithVideoRestore(
         video,
         async () => {
+          const measured = picked ? { decision: { kind: "accept" as const, clock: picked.clock }, frames: picked.frames }
+            : await measureLaneClock(video, { start: ownStart, finish: ownFinish }, abortController.signal);
+          if (abortController.signal.aborted) throw new PoseAnalysisCancelledError();
+          const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+          const lane = measured?.decision;
+          if (lane?.kind === "choose" || lane?.kind === "disagrees") {
+            // Only the user can settle this, so nothing is replaced until they do.
+            restorePreviousAnalysis();
+            if (lane.kind === "choose") setLaneChoice({ ...lane, frames: measured!.frames });
+            setAutoAnalysisStatus(`${lane.reason}${hadPreviousAnalysis ? " Your previous analysis was kept." : ""}`);
+            return;
+          }
+          if (measured && lane?.kind === "accept") {
+            const { clock } = lane, { frames } = measured;
+            const start = laneClockDetection(clock, "start", frames), finish = laneClockDetection(clock, "finish", frames);
+            const acceptedStart = ownStart ?? Math.max(0, roundTime(start.rawTime! + startSignalOffset));
+            const finishRawTime = ownFinish ?? finish.rawTime!;
+            const lightZone: NormalizedZone = { ...start.debug.normalizedZone!, id: "startLight" };
+            startReplacementCommitted = true;
+            setAnalysisBuild(APP_BUILD);
+            if (picked) setTimestamps(current => clearMarkerTimestamp(current, "startSignal"));
+            if (ownStart === undefined) acceptTimestamp("startSignal", acceptedStart, "Start light detection", start.confidence, {
+              detectedRawTime: start.rawTime, offsetApplied: startSignalOffset, note: start.reason,
+              observationIntervalSeconds: start.observationIntervalSeconds,
+            });
+            setStartResult(start);
+            setStartEvidenceStatus(start.reason);
+            if (clock.confidence !== "High") setLaneConcern(clock.concerns[0] ?? null);
+            // A calibration belongs to the light it was sampled from.
+            setZones(current => ({ ...current, startLight: lightZone }));
+            setStartLightCalibration({});
+            setStartDetectionProfile("auto");
+            setFinishResult(finish);
+            if (ownFinish === undefined) acceptTimestamp("finishPad", finishRawTime, "Finish light detection", finish.confidence, {
+              detectedRawTime: finish.rawTime, note: finish.reason, observationIntervalSeconds: finish.observationIntervalSeconds,
+            });
+            setFinishStatus(ownFinish === undefined ? `Finish light at ${finishRawTime.toFixed(3)}s.`
+              : `Kept your finish at ${ownFinish.toFixed(3)}s. The lane light changed at ${finish.rawTime!.toFixed(3)}s.`);
+            await continueAutomaticAnalysisAfterStart(video, acceptedStart,
+              { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, lightZone), analysisLightZone: lightZone },
+              "Automatically accepted.", abortController.signal, undefined,
+              { rawTime: finishRawTime, zone: lightZone, calibration: {}, confidence: finish.confidence, accepted: true });
+            return;
+          }
+          const keptFinish = (start: number): AutomaticFinishOutcome | undefined => ownFinish !== undefined && ownFinish > start + 0.001
+            ? { rawTime: ownFinish, zone: zones.finishLight ?? zones.startLight, calibration: startLightCalibration, confidence: "Medium", accepted: true }
+            : undefined;
+          if (lane?.kind === "none" && lane.reason === OWN_TIMES_DISAGREE) setLaneConcern(OWN_TIMES_DISAGREE);
+          if (ownStart !== undefined) {
+            // No lane light agrees, but the user already knows when the climb started.
+            startReplacementCommitted = true;
+            setAnalysisBuild(APP_BUILD);
+            await continueAutomaticAnalysisAfterStart(video, ownStart,
+              { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight),
+                analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
+              "Automatically detected from your own start.", abortController.signal, undefined, keptFinish(ownStart));
+            return;
+          }
+          const laneNote = lane?.kind === "none" ? ` Lane light: ${lane.reason}` : "";
+          if (lane) setAutoAnalysisStatus("No clear lane light. Looking for the start another way…");
           const {
             decision,
             automaticStart,
@@ -2126,10 +2272,10 @@ function App() {
             abortController.signal,
             setAutoAnalysisStatus,
           );
-          setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+          setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
           if (!decision.found || decision.rawTime === undefined || !automaticStart) {
             restorePreviousAnalysis();
-            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
             setStartReviewNeeded(true);
             setAutoAnalysisStatus(`Start could not be confirmed. Review the video, then open the marker editor to set the exact frame.${hadPreviousAnalysis ? " Your previous analysis was kept." : ""}`);
             return;
@@ -2139,7 +2285,7 @@ function App() {
             restorePreviousAnalysis();
             closeTimestampReview();
             setStartResult(automaticStart);
-            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} Audio: ${audioReason}${laneNote}`);
             pendingAutomaticContextRef.current = {
               analysisScope: requestedScope,
               analysisBodyZone,
@@ -2173,13 +2319,13 @@ function App() {
           // Motion still validates Start in both scopes. Publishing this result
           // also schedules preview seeks, so only the full workflow publishes it.
           if (requestedScope === "full") setMovementResult(preflightMovement);
-          setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}`);
+          setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}${laneNote}`);
           if (!startAudit.safeToAutoAccept) {
             restorePreviousAnalysis();
             closeTimestampReview();
             setStartResult({ ...automaticStart, debug: { ...automaticStart.debug, sceneContinuity: startAudit.scene, startBodyAudit: startAudit.bodyAudit } });
             if (!hadPreviousAnalysis && requestedScope === "full") setMovementResult(preflightMovement);
-            setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}`);
+            setStartEvidenceStatus(`${decision.reason} ${startAudit.reason} Audio: ${audioReason}${laneNote}`);
             pendingAutomaticContextRef.current = {
               analysisScope: requestedScope,
               analysisBodyZone,
@@ -2219,6 +2365,7 @@ function App() {
             "Automatically accepted by Quick Analyze.",
             abortController.signal,
             preflightMovement,
+            keptFinish(acceptedStart),
           );
         },
         "Quick Analyze finished. Video restored to its previous position.",
@@ -2231,9 +2378,9 @@ function App() {
       if (!startReplacementCommitted) restorePreviousAnalysis();
       if (error instanceof PoseAnalysisCancelledError || abortController.signal.aborted) {
         setAutoAnalysisStatus(startReplacementCommitted
-          ? "Quick Analyze cancelled. Completed stages remain on screen; unfinished stages may need another run."
-          : hadPreviousAnalysis ? "Quick Analyze cancelled. The previous analysis was restored because no replacement Start was committed."
-            : "Quick Analyze cancelled before a Start was committed.");
+          ? "Analysis cancelled. Completed stages remain on screen; unfinished stages may need another run."
+          : hadPreviousAnalysis ? "Analysis cancelled. The previous analysis was restored because no replacement Start was committed."
+            : "Analysis cancelled.");
       } else {
         setAutoAnalysisStatus(`${error instanceof Error ? `Quick Analyze stopped: ${error.message}` : "Quick Analyze stopped."}${!startReplacementCommitted && hadPreviousAnalysis ? " The previous analysis was restored." : ""}`);
       }
@@ -2308,9 +2455,10 @@ function App() {
     notePrefix: string,
     signal?: AbortSignal,
     preflightMovement?: FirstMovementDetectionResult,
+    measuredFinish?: AutomaticFinishOutcome,
   ): Promise<void> {
-    setAutoAnalysisStatus("Start found. Checking the verified lane light for the finish…");
-    const finishAttempt = await detectAndMaybeAcceptFinish(
+    if (!measuredFinish) setAutoAnalysisStatus("Start found. Checking the verified lane light for the finish…");
+    const finishAttempt = measuredFinish ?? await detectAndMaybeAcceptFinish(
       video,
       acceptedStart,
       context.analysisLightZone,
@@ -2336,7 +2484,7 @@ function App() {
       ? zones.startBody
       : undefined;
     const analysisBodyZone = trustedBodyZone ??
-      (automaticFinish ? deriveAutomaticStartBodyZone(automaticFinish.zone) : context.analysisBodyZone);
+      (automaticFinish?.zone ? deriveAutomaticStartBodyZone(automaticFinish.zone) : context.analysisBodyZone);
     // Persist the winning automatic lane so the result overlay and COM panel
     // use the same identity region. Automatic zones remain replaceable on the
     // next run; a genuinely user-drawn Start Body Zone stays authoritative.
@@ -2450,8 +2598,8 @@ function App() {
       analysisBodyZone,
     );
     const routeSummary = locatedRoute.aligned
-      ? ` ${locatedRoute.diagnostics.matchedHoldIds.length}/20 visible holds were registered to the video.`
-      : ` Hold markers were hidden because visual registration was not trustworthy: ${locatedRoute.reason}`;
+      ? ` Matched ${locatedRoute.diagnostics.matchedHoldIds.length} of 20 holds.${describeProjectedHolds(locatedRoute)}`
+      : " Hold markers are hidden because the holds could not be matched reliably.";
 
     const maxSafeFps = (poseEnd - acceptedStart) * biomechanics.settings.sampleFps > 450
       ? 5
@@ -2499,7 +2647,7 @@ function App() {
           ? ` Finish was bounded at ${automaticFinish.rawTime.toFixed(3)}s from verified light evidence and still needs frame review before it becomes an accepted time.`
           : "";
         setAutoAnalysisStatus(
-          `Quick Analyze finished: ${poseResult.metrics.validFrames}/${poseResult.metrics.requestedFrames} usable COM frames${automaticMovementAccepted ? ", with start and first movement accepted." : "; first movement still needs review."}${routeSummary}${finishReviewNote}${boundaryStatusNote}`,
+          `Done. Tracked your body on ${poseResult.metrics.validFrames} of ${poseResult.metrics.requestedFrames} frames.${automaticMovementAccepted ? "" : " First movement still needs a look."}${routeSummary}${finishReviewNote}${boundaryStatusNote}`,
         );
       } else if (poseResult.metrics.detectedFrames === 0) {
         setAutoAnalysisStatus("Timing finished, but the pose scan still found no athlete. Recheck the wall corners and make the Start Body Zone surround the climber at the start.");
@@ -2777,8 +2925,12 @@ function App() {
       : Math.max(0, roundTime(reviewedRawTime));
     const pendingContext = pendingAutomaticContextRef.current;
     const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
+    // The suggestion usually falls partway through a frame. Accepting the frame that
+    // was on screen at that moment is agreeing with it, not choosing another start.
+    const agreedWithSuggestion = reviewedRawTime !== undefined && reviewedRawTime <= originalSuggestedStart &&
+      originalSuggestedStart - reviewedRawTime < Math.min(0.05, observationIntervalSeconds ?? 0);
     const canContinue = canContinueSuggestedLaneRun(pendingContext?.laneEvidenceRunKey ?? null,
-      originalSuggestedStart, reviewedRawTime, { source: video?.src ?? "", trustedBodyZone });
+      originalSuggestedStart, agreedWithSuggestion ? originalSuggestedStart : reviewedRawTime, { source: video?.src ?? "", trustedBodyZone });
     acceptTimestamp("startSignal", acceptedStart, source, confidence, {
       detectedRawTime: suggestedStartRawTime,
       offsetApplied: roundTime(acceptedStart - suggestedStartRawTime),
@@ -2846,7 +2998,11 @@ function App() {
       setRouteAlignment(null);
       setBiomechanics((current) => current.result ? { ...current, result: undefined } : current);
     }
+    const byUser = acceptanceMetadata?.frameReviewed || source === "Manual" || source === "Official total time";
+    // Quick Analyze fills in what is missing; it never replaces the user's own markers.
+    const keepUserMarkers = !byUser && analysisRuns.automatic !== null;
     setTimestamps((current) => {
+      if (keepUserMarkers && isUserMarker(current.find(marker => marker.id === id))) return current;
       const result = applyTimestampAcceptance(current, {
         id,
         rawTime,
@@ -2859,7 +3015,7 @@ function App() {
         acceptanceMode: acceptanceMetadata?.frameReviewed ? "frame-review" : source === "Manual" || source === "Official total time" ? "manual-entry" : "automatic",
         observationIntervalSeconds: acceptanceMetadata?.observationIntervalSeconds,
       });
-      return result.timestamps;
+      return keepUserMarkers && id === "startSignal" ? restoreUserMarkers(result.timestamps, current, metadata?.duration) : result.timestamps;
     });
   }
 
@@ -3030,6 +3186,7 @@ function App() {
   }
 
   function handleStartSearchWindowChange(boundary: "start" | "end", value: number) {
+    startWindowChosenRef.current = true;
     if (boundary === "start") {
       setStartSearchStart(value);
     } else {
@@ -3293,6 +3450,10 @@ function App() {
     const safeSettings = sanitizeAnalysisSessionSettings(session.settings);
     setStartSearchStart(safeSettings.startSearchStart);
     setStartSearchEnd(safeSettings.startSearchEnd);
+    startWindowChosenRef.current = safeSettings.startSearchStart > 0 || safeSettings.startSearchEnd !== 12 &&
+      Math.abs(safeSettings.startSearchEnd - (safeVideoMetadata?.duration ?? safeSettings.startSearchEnd)) > 0.01;
+    setLaneChoice(null);
+    setLaneConcern(null);
     setStartSensitivity(safeSettings.startSensitivity);
     setStartLightVisibility(safeSettings.startLightVisibility);
     setStartDetectionProfile(safeSettings.startDetectionProfile);
@@ -3605,73 +3766,74 @@ function App() {
     timestamps, zones.startBody, biomechanics.result?.createdAt, biomechanics.calibration, biomechanics.settings,
   ]);
 
+  // The time is shown the moment this run accepts it, while body tracking carries on.
+  const tracking = autoAnalysisRunning && calculatedClimbTime !== null && finishResult?.detected === true &&
+    Math.abs((finishResult.rawTime ?? Number.NaN) - acceptedFinish.rawTime!) < 0.002;
+
+  const timingConcern = laneConcern === OWN_TIMES_DISAGREE ? laneConcern : laneConcern && !isUserMarker(acceptedStart) && !isUserMarker(acceptedFinish) ? laneConcern : null;
+
   return (
     <main className="app-shell mobile-workflow-enabled" id="top" data-app-version={APP_VERSION}
       data-analysis-running={autoAnalysisRunning} data-analysis-scope={activeAnalysisScope}
+      data-tracking={tracking || undefined}
+      data-light={autoAnalysisRunning && !tracking ? "scan" : calculatedClimbTime !== null ? "done" : startSignalRaw !== null ? "run" : "go"}
       data-session-storage-state={librarySaving ? "saving" : libraryError ? "error" : libraryReady ? "ready" : "loading"}>
-      <a className="skip-link" href="#upload">Skip to analysis</a>
+      <a className="skip-link" href="#upload">Skip to the timer</a>
+      <div className="lane-light" aria-hidden="true" />
       <header className="site-header">
         <a className="brand" href="#top" aria-label="ClimbIQ home">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M1.5 5.5 9.3 8.6 17.8 1.5 21.6 4.4 15.9 12.2 22.5 19.4 19 22.5 11.6 15.8 4.2 21.7 1.6 18.3 7.4 12.3Z" /></svg>
           <strong>ClimbIQ</strong>
         </a>
         <nav className="site-nav" aria-label="Primary navigation">
-          <a href="#upload">Analyze</a>
-          <a href="#saved-attempts">Saved attempts</a>
-          {hasSelectedVideo && <a href="#video-review">Review</a>}
-          {hasSelectedVideo && <a href="#center-of-mass">Insights</a>}
-          <span>Runs locally</span>
+          <a href="#upload">Timer</a>
+          {hasSelectedVideo && <a href="#center-of-mass">Body movement</a>}
+          <a href="#saved-attempts">Saved climbs{savedSessions.length > 0 ? ` (${savedSessions.length})` : ""}</a>
         </nav>
+        <span className="site-private">Videos stay on this device</span>
       </header>
 
-      {hasOpenAttempt && <h1 className="visually-hidden">ClimbIQ analysis</h1>}
-      {!hasOpenAttempt && (
-        <section className="hero" aria-labelledby="hero-title">
-          <div className="hero-content">
-            <p className="eyebrow">Speed climbing video analysis</p>
-            <h1 id="hero-title">Compare two attempts. See which section changed.</h1>
-            <p className="hero-copy">
-              Check the timing, save your runs, and replay the section to work on next. Your recordings stay on your device.
-            </p>
-            <div className="hero-actions">
-              <a className="button-link primary hero-primary" href="#upload">Analyze a climb</a>
-              <button type="button" className="button-link hero-secondary" disabled={videoAnalysisRunning || !libraryReady}
-                onClick={() => { void openPractice("a"); }}>Try a practice recording</button>
-            </div>
-          </div>
-        </section>
-      )}
+      <section id="upload" className={`board${hasSelectedVideo ? " has-video" : hasOpenAttempt ? " is-saved-only" : " is-empty"}${visibleTimestampReview ? " is-reviewing" : ""}`} aria-label="Climb timer">
+        {hasOpenAttempt && <h1 className="visually-hidden">ClimbIQ analysis</h1>}
+        {(videoPreparationPending || pendingVideoAttachment || videoLoadError) && <div className="board-notice">
+          {videoPreparationPending && <div className="video-selection-status" role="status">
+            <p>Opening the video…{hasOpenAttempt ? " Your current climb is still here." : ""}</p>
+            <button type="button" onClick={cancelVideoPreparation}>Cancel opening video</button>
+          </div>}
+          {pendingVideoAttachment && <VideoAttachmentChoice fileName={pendingVideoAttachment.prepared.file.name}
+            previewDataUrl={pendingVideoAttachment.prepared.previewDataUrl} sessionName={pendingVideoAttachment.sessionName}
+            onAttach={() => resolveVideoAttachment(true)} onNewAttempt={() => resolveVideoAttachment(false)}
+            onCancel={() => { clearVideoAttachment(true); setSessionStatus("Recording attachment cancelled. Your analysis is unchanged."); }} />}
+          {videoLoadError && <p className="analysis-error upload-error" role="alert">{videoLoadError}</p>}
+        </div>}
 
-      {hasSelectedVideo && (
-        <nav className="workflow-nav" aria-label="Climb analysis workflow">
-          <a className={hasLoadedVideo ? "complete" : ""} href="#upload"><span>{hasLoadedVideo ? "✓" : "1"}</span> Video</a>
-          <a className={startSignalRaw !== null ? "complete" : ""} href="#review-tools"><span>{startSignalRaw !== null ? "✓" : "2"}</span> Review</a>
-          <a className={acceptedFinish.rawTime !== null ? "complete" : ""} href="#results"><span>{acceptedFinish.rawTime !== null ? "✓" : "3"}</span> Results</a>
-          <a className={effectiveBiomechanicsResult ? "complete" : ""} href="#center-of-mass"><span>{effectiveBiomechanicsResult ? "✓" : "4"}</span> Insights</a>
-          <div className="workflow-progress" aria-label={`${completedWorkflowSteps} of 4 steps complete`}>
-            <span style={{ width: `${completedWorkflowSteps * 25}%` }} />
-          </div>
-        </nav>
-      )}
+        <div className="board-clock">
+          {hasOpenAttempt ? <section id="results" className="run-summary" aria-live="polite">
+            {laneChoice && !videoAnalysisRunning ? <LanePicker choice={laneChoice} onChoose={takeLaneChoice}
+              keptTime={calculatedClimbTime ?? undefined} onKeep={() => setLaneChoice(null)} /> : <div className="summary-primary-metric">
+              <h2>{sessionName || "Climb time"}</h2>
+              <TimerDigits value={calculatedClimbTime === null ? "0.000" : calculatedClimbTime.toFixed(3)}
+                tone={calculatedClimbTime === null || (autoAnalysisRunning && !tracking) ? "idle" : timingConfidence(acceptedStart, acceptedFinish) === "Low" ? "unsure" : "solid"} />
+              <strong className="visually-hidden">{calculatedClimbTime === null ? "—" : calculatedClimbTime.toFixed(3)}<small>{calculatedClimbTime === null ? "" : "s"}</small></strong>
+            </div>}
+            {calculatedClimbTime !== null && (!laneChoice || videoAnalysisRunning) && <div className={`clock-notes confidence-${timingConfidence(acceptedStart, acceptedFinish).toLowerCase()}`}>
+              <p className="clock-confidence">{autoAnalysisRunning && !tracking ? "Your last time. Reading the video again."
+                : `${timingConfidence(acceptedStart, acceptedFinish)} confidence${timingConfidence(acceptedStart, acceptedFinish) === "High" || timingConcern ? "" : ". Check the start and finish frames."}`}</p>
+              {timingConcern && !(autoAnalysisRunning && !tracking) && <div className="clock-concern">
+                <p>{timingConcern}</p>
+                {hasLoadedVideo && ([["Start", acceptedStart.rawTime], ["Finish", acceptedFinish.rawTime]] as const).map(([label, rawTime]) => rawTime !== null &&
+                  <button key={label} type="button" className="quiet" disabled={videoAnalysisRunning}
+                    onClick={() => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); }}>See the {label.toLowerCase()}</button>)}
+              </div>}
+              <p className="timing-precision-note">{finishPrecisionNote(acceptedFinish)}</p>
+            </div>}
+          </section> : <div className="run-summary">
+            <TimerDigits value="0.000" tone="idle" />
+            <h1>Film the climb. Get the time.</h1>
+          </div>}
+        </div>
 
-      {hasSelectedVideo && <NextStepCard
-        stage={!hasLoadedVideo ? "loading" : climberSetupRunning ? "preparing-climber" : videoTaskRunning ? "analyzing" : suggestedStartRawTime !== null || startReviewNeeded ? "review-start" : opposingFinishLanes ? "select-climber" : calculatedClimbTime !== null ? "results" : startSignalRaw !== null ? "review-finish" : "ready"}
-        status={nextStepStatus || undefined}
-        saved={openAttemptSaved} canCompare={canCompareSaved}
-        onAnalyze={() => { void runAutomaticAnalysis(); }}
-        onCancel={climberSetupRunning ? cancelClimberSetup : autoAnalysisRunning ? () => analysisRuns.automatic?.abort() : undefined}
-        onSelectClimber={() => { void openClimberSelection(); }}
-        onReview={suggestedStartRawTime !== null ? () => reviewTimestamp({
-          label: "Quick Analyze start", suggestedRawTime: Math.max(0, roundTime(suggestedStartRawTime + startSignalOffset)),
-          confidence: startResult?.confidence ?? "Medium", acceptLabel: "Accept start",
-          onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => { void acceptSuggestedStart(rawTime, frameTimeNote, observationIntervalSeconds); },
-        }) : startReviewNeeded ? openManualStartReview : startSignalRaw !== null ? openGuidedFinishReview : undefined}
-      />}
-
-      <section className="layout-grid">
-        <Card id="upload" title={hasSelectedVideo ? "Video" : "Upload a video"} className="full launch-card">
-          {!hasSelectedVideo && hasOpenAttempt && <p className="status-message" role="status">
-            Opened “{sessionName}”. Choose {metadata?.fileName || "the original recording"} to review its frames. Its measurements are shown below.
-          </p>}
+        <div className="board-stage">
           <label
             className={`upload-dropzone${hasSelectedVideo ? " loaded" : ""}${videoDropActive ? " drag-active" : ""}`}
             onDragEnter={handleVideoDragEnter}
@@ -3679,248 +3841,21 @@ function App() {
             onDragLeave={handleVideoDragLeave}
             onDrop={handleVideoDrop}
           >
-            <span className="upload-icon" aria-hidden="true">↑</span>
             <span className="upload-copy">
-              <strong>{videoDropActive ? "Release to load this video" : hasSelectedVideo ? metadata?.fileName : "Drop in a speed-climbing video"}</strong>
-              <small>{videoDropActive
-                ? "One recording at a time"
-                : hasSelectedVideo
-                ? hasLoadedVideo ? "Ready to analyze · choose another video to replace it" : "Reading video details…"
-                : "MOV, MP4, or any video your browser can play"}</small>
+              <strong>{videoDropActive ? "Drop it here" : hasSelectedVideo ? metadata?.fileName : hasOpenAttempt ? "Add the video to see the frames" : "Add a climb video"}</strong>
+              {!hasSelectedVideo && <small>{hasOpenAttempt
+                ? `The saved times are all here. ${metadata?.fileName ? `Choose ${metadata.fileName}` : "Choose the original video"} to check them.`
+                : "Drop it here, or choose a file."}</small>}
             </span>
-            <span className="upload-action">{videoDropActive ? "Drop video" : hasSelectedVideo ? "Replace video" : "Choose video"}</span>
+            <span className="upload-action">{hasSelectedVideo ? "Replace video" : "Choose video"}</span>
             <input aria-label={hasSelectedVideo ? "Replace video" : "Choose video"} type="file" accept="video/*" onChange={handleVideoUpload} disabled={videoReplacementBlocked} />
           </label>
-          {videoPreparationPending && <div className="video-selection-status" role="status">
-            <p>{hasOpenAttempt ? "Checking the recording before opening it. Your current analysis is kept in place." : "Checking that this recording can be opened…"}</p>
-            <button type="button" onClick={cancelVideoPreparation}>Cancel opening video</button>
-          </div>}
-          {pendingVideoAttachment && <VideoAttachmentChoice fileName={pendingVideoAttachment.prepared.file.name}
-            previewDataUrl={pendingVideoAttachment.prepared.previewDataUrl} sessionName={pendingVideoAttachment.sessionName}
-            onAttach={() => resolveVideoAttachment(true)} onNewAttempt={() => resolveVideoAttachment(false)}
-            onCancel={() => { clearVideoAttachment(true); setSessionStatus("Recording attachment cancelled. Your analysis is unchanged."); }} />}
-          {!hasSelectedVideo && (
-            <p className="muted recording-guidance">
-              Best accuracy: use one unedited, fixed-camera attempt with the full selected lane, start lights, and finish area visible.
-            </p>
-          )}
-          <RecordingGuide />
-          {(!hasOpenAttempt || practiceIdForLineage(attemptLineageId)) && <PracticeWalkthrough
-            active={practiceIdForLineage(attemptLineageId)} disabled={videoAnalysisRunning || !libraryReady} canReview={hasLoadedVideo}
-            saved={openAttemptSaved} holdReviewed={getTimestamp(timestamps, "hold10").acceptanceMode === "frame-review"} bothSaved={practicePairSaved}
-            revealRequested={practiceRevealContext !== null && practiceRevealContext === analysisContextRef.current} onRevealHandled={() => setPracticeRevealContext(null)}
-            onOpen={id => { void openPractice(id); }}
-            onInspect={event => {
-              const reference = practiceRecordings.find(item => item.id === practiceIdForLineage(attemptLineageId));
-              if (reference) jumpTo(reference[event]);
-            }}
-            onReviewHold={() => {
-              const reference = practiceRecordings.find(item => item.id === practiceIdForLineage(attemptLineageId));
-              if (reference) reviewTimestamp({ label: "Practice Hold 10 contact", suggestedRawTime: reference.hold10,
-                confidence: "High", acceptLabel: "Accept Hold 10",
-                onAccept: (time, note, observationIntervalSeconds) => acceptTimestamp("hold10", time, "Manual", "High", { frameReviewed: true, observationIntervalSeconds, note }),
-              });
-            }}
-            onSave={() => { void saveCurrentSession(); }}
-          />}
-          {hasLoadedVideo && metadata && (
-            <div className="video-meta-line" aria-label="Loaded video details">
-              <span><i /> Ready</span>
-              <span>{metadata.duration.toFixed(2)} seconds</span>
-              <span>{metadata.videoWidth} × {metadata.videoHeight}</span>
-              <span>Processed locally</span>
-            </div>
-          )}
-          {videoLoadError && <p className="analysis-error upload-error" role="alert">{videoLoadError}</p>}
-          <div className="quick-analysis-box">
-            <div>
-              <strong>{autoAnalysisRunning ? "Analyzing the run" : "Automatic analysis"}</strong>
-              <p className="muted" id="analysis-scope-description">
-                {analysisScope === "full" ? "Suggests timing, first movement, athlete tracking, center of mass, and route splits. Select a climber when lane cues disagree, and review uncertain results."
-                  : "Suggests Start and Finish with the same timing checks. Skips movement results, athlete tracking, and hold splits; you can run full analysis later."}
-              </p>
-              {displayedStartSearchWindow && (
-                <p className="muted">
-                  Start search: {displayedStartSearchWindow.start.toFixed(1)}–{displayedStartSearchWindow.end.toFixed(1)}s video time. For a full meet, set one race window in Review &amp; advanced tools.
-                </p>
-              )}
-            </div>
-            <div className="button-row">
-              <label className="analysis-scope">Analysis scope
-                <select aria-label="Analysis scope" aria-describedby="analysis-scope-description" value={analysisScope}
-                  onChange={event => setAnalysisScope(event.target.value as AnalysisScope)} disabled={videoAnalysisRunning}>
-                  <option value="full">Full analysis</option>
-                  <option value="timing-only">Start &amp; finish only</option>
-                </select>
-              </label>
-              <button
-                className="primary analyze-button"
-                onClick={runAutomaticAnalysis}
-                disabled={!hasLoadedVideo || videoAnalysisRunning}
-              >
-                {autoAnalysisRunning ? "Analyzing climb…" : hasLoadedVideo ? analysisScope === "timing-only" ? "Find start & finish" : "Run full analysis" : hasSelectedVideo ? "Loading video…" : "Upload a video to begin"}
-              </button>
-              {autoAnalysisRunning && (
-                <button onClick={() => analysisRuns.automatic?.abort()}>Cancel</button>
-              )}
-              {hasLoadedVideo && (
-                <button disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualStartReview}>Review timing manually</button>
-              )}
-              {!autoAnalysisRunning && suggestedStartRawTime !== null && (
-                <button
-                  className="primary"
-                  onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
-                    label: "Quick Analyze start",
-                    suggestedRawTime: Math.max(0, roundTime(suggestedStartRawTime + startSignalOffset)),
-                    confidence: startResult?.confidence ?? "Medium",
-                    acceptLabel: "Accept start",
-                    onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => { void acceptSuggestedStart(rawTime, frameTimeNote, observationIntervalSeconds); },
-                  })}
-                  disabled={videoAnalysisRunning}
-                >
-                  Review suggested start ({suggestedStartRawTime.toFixed(3)}s)
-                </button>
-              )}
-            </div>
-            <p className="muted">Use an unedited, normal-speed recording. Leave missing signals or contacts unset.</p>
-            {autoAnalysisStatus && <p className="status-message" aria-live="polite">{autoAnalysisStatus}</p>}
-            {startEvidenceStatus && <p className="evidence-message">{startEvidenceStatus}</p>}
-          </div>
-        </Card>
 
-        {hasOpenAttempt && (
-        <section id="results" className="run-summary full" aria-live="polite">
-          <div className="run-summary-heading">
-            <div>
-              <h2>Results</h2>
-              <p>{calculatedClimbTime === null
-                ? "Run the analysis to calculate timing, tracking, and route splits."
-                : "Based on the accepted start and finish times."}</p>
-            </div>
-            <span className={calculatedClimbTime === null ? "summary-status" : "summary-status ready"}>
-              <i /> {calculatedClimbTime === null ? analysisStage : "Timing available"}
-            </span>
-          </div>
-          <div className="summary-metrics">
-            <div className="summary-primary-metric">
-              <span>Total climb</span>
-              <strong>{calculatedClimbTime === null ? "—" : calculatedClimbTime.toFixed(3)}<small>{calculatedClimbTime === null ? "" : "s"}</small></strong>
-              <small>Confidence: {timingConfidence(acceptedStart, acceptedFinish)}</small>
-            </div>
-            <div><span>First movement</span><strong>{acceptedReactionTime === null ? "—" : `${acceptedReactionTime.toFixed(3)}s`}</strong><small>after start</small></div>
-            <div><span>Hold 10</span><strong>{acceptedHold10.climbTime === null ? "—" : `${acceptedHold10.climbTime.toFixed(3)}s`}</strong><small>{acceptedHold10.rawTime === null ? "awaiting contact" : "split time"}</small></div>
-            <div><span>Tracking quality</span><strong>{effectiveBiomechanicsResult?.metrics.quality ?? "—"}</strong><small>{effectiveBiomechanicsResult ? "on-device pose" : "run COM analysis"}</small></div>
-          </div>
-          <div className="summary-footer">
-            {calculatedClimbTime !== null && <p className="timing-precision-note"><span>{finishPrecisionNote(acceptedFinish)}</span></p>}
-            <p><strong>{hasLoadedVideo ? "Review the analysis" : "Saved measurements"}</strong><span>{hasLoadedVideo ? "Check the video against the detected timestamps, then open insights for pace and center-of-mass details." : "You can edit notes, export, and review this saved run here. Attach its original recording for frame review."}</span></p>
-            {hasLoadedVideo && calculatedClimbTime !== null && acceptedHold10.rawTime === null && <div className="summary-contact-review">
-              <p><strong>Want to compare sections?</strong><span>Review the actual Hold 10 contact in each attempt. If contact is obscured, compare totals instead.</span></p>
-              <button className="button-link" disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualHold10Review}>Review Hold 10 contact</button>
-            </div>}
-          </div>
-        </section>
-        )}
-
-        {!hasOpenAttempt && new URLSearchParams(location.search).has("coachingReview") && (
-          <Card id="coaching-review" title="Saved coaching review" className="full secondary-card">
-            <Suspense fallback={<p className="muted">Preparing saved review…</p>}>
-              <CoachingReviewPanel getCurrentSession={() => buildSessionSnapshot()} sessions={[]} onJump={jumpTo} disabled />
-            </Suspense>
-          </Card>
-        )}
-
-        {hasOpenAttempt && (
-        <Card id="save-analysis" title="Save this analysis" className="full secondary-card session-card">
-          <div className="session-save-summary">
-            <div><strong>{sessionName || "Current analysis"}</strong>
-              <p className="muted">Save measurements on this device. Export your library for a separate backup.</p>
-            </div>
-            <button className="primary" onClick={saveCurrentSession} disabled={videoAnalysisRunning || !libraryReady || librarySaving}>Save Session</button>
-          </div>
-          {sessionStatus && <p className="status-message" role="status">{sessionStatus}</p>}
-          <details className="session-details">
-            <summary><span><strong>Session details & saved analyses</strong><small>Add an athlete name, notes, or reopen an earlier result.</small></span><span>Manage</span></summary>
-            <div className="session-details-content">
-          <details className="help-details">
-            <summary>Session name and athlete details</summary>
-          <div className="form-grid">
-            <label>
-              Session name
-              <input type="text" value={sessionName} onChange={(event) => setSessionName(event.target.value)} />
-            </label>
-            <label>
-              Climber
-              <input type="text" value={climberName} onChange={(event) => setClimberName(event.target.value)} placeholder="Optional" />
-            </label>
-            <label>
-              Date
-              <input type="date" value={attemptDate} onChange={(event) => setAttemptDate(event.target.value)} />
-            </label>
-            <label>
-              Location / gym
-              <input type="text" value={attemptLocation} onChange={(event) => setAttemptLocation(event.target.value)} placeholder="Optional" />
-            </label>
-            <label>
-              Attempt type
-              <input type="text" value={attemptType} onChange={(event) => setAttemptType(event.target.value)} placeholder="Training" />
-            </label>
-          </div>
-          <label className="single-field">
-            Notes
-            <textarea
-              value={sessionNotes}
-              onChange={(event) => setSessionNotes(event.target.value)}
-              placeholder="What are you trying to verify in this run?"
-            />
-          </label>
-          </details>
-          <div className="button-row">
-            <button onClick={renameActiveSession} disabled={videoAnalysisRunning || !activeSessionId || !libraryReady || librarySaving}>Rename Session</button>
-            <button onClick={duplicateActiveSession} disabled={videoAnalysisRunning || !libraryReady || librarySaving}>Duplicate Session</button>
-            <button onClick={exportCurrentSession} disabled={videoAnalysisRunning || exportBusy}>Export current session</button>
-          </div>
-          <div className="session-load-row">
-            <select aria-label="Load saved session" value={activeSessionId ?? ""} onChange={(event) => loadSelectedSession(event.target.value)} disabled={videoAnalysisRunning || savedSessions.length === 0 || !libraryReady || librarySaving}>
-              <option value="">Load saved session</option>
-              {savedSessions.map((session) => (
-                <option key={session.id} value={session.id}>
-                  {session.name} {session.videoFileName ? `- ${session.videoFileName}` : ""}
-                </option>
-              ))}
-            </select>
-            <button onClick={deleteActiveSession} disabled={videoAnalysisRunning || !activeSessionId || !libraryReady || librarySaving}>Delete Session</button>
-          </div>
-          <p className="muted">
-            Sessions save zones, timing, compact biomechanics results, settings, and notes on this device. Videos are not copied into the library; keep the original recording.
-          </p>
-            </div>
-          </details>
-        </Card>
-
-        )}
-
-        {hasOpenAttempt && (
-        <Card id="coaching-review" title="Coaching review" className="full secondary-card">
-          <Suspense fallback={<p className="muted">Preparing evidence review…</p>}>
-            <CoachingReviewPanel
-              key={coachingSourceKey}
-              getCurrentSession={() => buildSessionSnapshot()}
-              sessions={savedSessions}
-              onJump={jumpTo}
-              disabled={videoAnalysisRunning}
-              canSeek={hasLoadedVideo}
-            />
-          </Suspense>
-        </Card>
-        )}
-
-        {hasSelectedVideo && (
-          <>
-        <Card id="video-review" title="Review the run" className="full video-review-card">
-          <div className={`review-workspace${visibleTimestampReview ? " active" : ""}`}>
-          <div className="review-player-area">
-          <div className="video-viewport">
+          {hasSelectedVideo && (
+          <section id="video-review" className="video-review-card" aria-label="Video">
+            <div className={`review-workspace${visibleTimestampReview ? " active" : ""}`}>
+            <div className="review-player-area">
+            <div className="video-viewport">
             <video
               key={videoUrl ?? "empty-video"}
               ref={videoRef}
@@ -3951,47 +3886,43 @@ function App() {
                 calibration={biomechanics.calibration}
                 hold10ImageOverride={hold10ImageOverride}
                 alignedRouteHolds={routeAlignment?.holds.length
-                  ? routeAlignment.holds.filter((hold) => Boolean(hold.observedImage))
+                  ? routeAlignment.holds.filter((hold) => Boolean(hold.observedImage) || hold.projected)
                   : undefined}
                 currentTime={currentTime}
                 videoWidth={metadata?.videoWidth ?? 0}
                 videoHeight={metadata?.videoHeight ?? 0}
               />
             </Suspense>
-            {autoAnalysisRunning && (
-              <div className="video-analysis-overlay" aria-hidden="true">
-                <span className="analysis-spinner" />
-                <strong>Reading climb</strong>
-                <small>{autoAnalysisStatus || "Synchronizing video signals…"}</small>
-              </div>
-            )}
-          </div>
+              {autoAnalysisRunning && <div className="video-analysis-overlay" aria-hidden="true" />}
+            </div>
           <div className="player-controls">
-            <button disabled={videoAnalysisRunning} onClick={() => (videoRef.current?.paused ? videoRef.current.play() : videoRef.current?.pause())}>
-              Play / pause
-            </button>
-            <span className="time-pill">Raw video time {currentTime.toFixed(3)}s</span>
+            <div className="transport">
+            <button disabled={videoAnalysisRunning} onClick={() => stepVideo(-0.1)}>-0.10s</button>
             <button data-frame-step="previous" disabled={videoAnalysisRunning} onClick={() => nativeFrameStepsAvailable ? stepSourceFrame(-1) : stepVideo(-0.03)}
               aria-label={nativeFrameStepsAvailable ? "Previous decoded frame" : "Back 0.03 seconds (approximate)"}
               title="Uses browser-reported frame timing; variable-rate seeking depends on the decoder.">{nativeFrameStepsAvailable ? "← Frame" : "-0.03s"}</button>
+            <button disabled={videoAnalysisRunning} onClick={() => (videoRef.current?.paused ? videoRef.current.play() : videoRef.current?.pause())}>
+              Play / pause
+            </button>
             <button data-frame-step="next" disabled={videoAnalysisRunning} onClick={() => nativeFrameStepsAvailable ? stepSourceFrame(1) : stepVideo(0.03)}
               aria-label={nativeFrameStepsAvailable ? "Next decoded frame" : "Forward 0.03 seconds (approximate)"}
               title="Uses browser-reported frame timing; variable-rate seeking depends on the decoder.">{nativeFrameStepsAvailable ? "Frame →" : "+0.03s"}</button>
-            <button disabled={videoAnalysisRunning} onClick={() => stepVideo(-0.1)}>-0.10s</button>
             <button disabled={videoAnalysisRunning} onClick={() => stepVideo(0.1)}>+0.10s</button>
+            </div>
+            <span className="time-pill">Video time {currentTime.toFixed(3)}s</span>
             <input
               className="small-input review-jump-field"
               value={jumpInput}
               aria-label="Jump to raw video time"
               onChange={(event) => setJumpInput(event.target.value)}
               onKeyDown={(event) => { if (event.key === "Enter" && parseOptionalNumber(jumpInput) !== null) jumpTo(Number(jumpInput)); }}
-              placeholder="Raw time"
+              placeholder="Seconds"
               disabled={videoAnalysisRunning}
             />
             <button className="review-jump-action" disabled={videoAnalysisRunning || parseOptionalNumber(jumpInput) === null} onClick={() => jumpTo(Number(jumpInput))}>Jump</button>
           </div>
-          </div>
-          {visibleTimestampReview ? <TimestampReviewPanel
+            </div>
+            {visibleTimestampReview ? <TimestampReviewPanel
             label={visibleTimestampReview.label} confidence={visibleTimestampReview.confidence}
             instruction={visibleTimestampReview.instruction}
             navigationOnly={visibleTimestampReview.navigationOnly}
@@ -4016,34 +3947,438 @@ function App() {
             onZone={zone => setZones(current => zone ? { ...current, finishPad: zone } : omitZone(current, "finishPad"))}
             onScan={rescanMarkedFinishPad} onCancel={() => finishReviewAbortRef.current?.abort()}
             onJump={jumpTo} /></Suspense>}</TimestampReviewPanel> : null}
+            </div>
+            <button style={visibleTimestampReview ? { display: "none" } : undefined} disabled={videoAnalysisRunning || !hasLoadedVideo || startSignalRaw === null} onClickCapture={focusReviewOpener} onClick={openGuidedFinishReview}>Review finish / mark pad</button>
+            {/fail|unavailable/i.test(videoRestoreStatus) && <p className="status-message">{videoRestoreStatus}</p>}
+          </section>
+          )}
+          {hasLoadedVideo && metadata && (
+            <div className="video-meta-line" aria-label="Loaded video details">
+              <span>Ready</span>
+              <span>{metadata.duration.toFixed(2)} s long</span>
+              <span>{metadata.videoWidth} × {metadata.videoHeight}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="board-wall">
+          {autoAnalysisRunning && !tracking ? <AnalysisWall status={autoAnalysisStatus} />
+            : <WallReadout canShow={hasLoadedVideo && !videoAnalysisRunning}
+              onShow={rawTime => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); }}
+              phases={hold10PhaseSplits.available ? {
+                bottom: hold10PhaseSplits.startToHold10Seconds!, top: hold10PhaseSplits.hold10ToFinishSeconds!,
+                slower: hold10PhaseSplits.slowerPhase === "balanced" ? null : hold10PhaseSplits.slowerPhase === "start-to-hold10" ? "bottom" : "top",
+              } : undefined}
+              stations={[
+                { id: "finish", label: "Finish", climbTime: calculatedClimbTime, rawTime: acceptedFinish.rawTime,
+                  unsure: calculatedClimbTime !== null && timingConfidence(acceptedStart, acceptedFinish) === "Low" },
+                { id: "hold10", label: "Hold 10", climbTime: acceptedHold10.climbTime, rawTime: acceptedHold10.rawTime,
+                  action: hasLoadedVideo && !autoAnalysisRunning && calculatedClimbTime !== null && acceptedHold10.rawTime === null
+                    ? <button type="button" disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualHold10Review}>Review Hold 10 contact</button> : undefined },
+                { id: "move", label: "First move", climbTime: acceptedReactionTime, rawTime: acceptedMovementRawTime },
+                { id: "start", label: "Start", climbTime: startSignalRaw === null ? null : 0, rawTime: startSignalRaw },
+              ]} />}
+        </div>
+
+        <div className="board-next">
+          {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && (!laneChoice || videoAnalysisRunning) && <NextStepCard
+            stage={!hasSelectedVideo ? "results" : !hasLoadedVideo ? "loading" : climberSetupRunning ? "preparing-climber" : tracking ? "tracking" : videoTaskRunning && (autoAnalysisRunning || calculatedClimbTime === null) ? "analyzing" : suggestedStartRawTime !== null || startReviewNeeded ? "review-start" : opposingFinishLanes ? "select-climber" : calculatedClimbTime !== null ? "results" : startSignalRaw !== null ? "review-finish" : "ready"}
+            status={nextStepStatus && nextStepStatus !== autoAnalysisStatus ? nextStepStatus : undefined}
+            suggestedStart={suggestedStartRawTime ?? undefined}
+            saved={openAttemptSaved} canCompare={canCompareSaved}
+            onCancel={climberSetupRunning ? cancelClimberSetup : undefined}
+            onSelectClimber={() => { void openClimberSelection(); }}
+            onChooseVideo={() => document.querySelector<HTMLInputElement>("#upload .upload-dropzone input")?.click()}
+            onReview={suggestedStartRawTime !== null ? () => reviewTimestamp({
+          label: "Suggested start", suggestedRawTime: Math.max(0, roundTime(suggestedStartRawTime + startSignalOffset)),
+          confidence: startResult?.confidence ?? "Medium", acceptLabel: "Accept start",
+          onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => { void acceptSuggestedStart(rawTime, frameTimeNote, observationIntervalSeconds); },
+        }) : startReviewNeeded ? openManualStartReview : startSignalRaw !== null ? openGuidedFinishReview : undefined}
+          />}
+          {hasOpenAttempt && <div className={`quick-analysis-box${hasLoadedVideo && startSignalRaw === null && suggestedStartRawTime === null && !startReviewNeeded && !laneChoice ? " is-primary" : ""}`}>
+            {autoAnalysisStatus && !(laneChoice && autoAnalysisStatus.startsWith(laneChoice.reason)) && <p className="status-message" aria-live="polite">{autoAnalysisStatus}</p>}
+            {tracking && <TrackingProgress status={autoAnalysisStatus} />}
+            {startEvidenceStatus && <details className="start-evidence"><summary>How the start was found</summary><p className="evidence-message">{startEvidenceStatus}</p></details>}
+            <div className="analyze-row">
+              <label className="analysis-scope"><span>Analysis</span>
+                <select aria-label="Analysis scope" value={analysisScope}
+                  onChange={event => setAnalysisScope(event.target.value as AnalysisScope)} disabled={videoAnalysisRunning}>
+                  <option value="full">Full analysis</option>
+                  <option value="timing-only">Start &amp; finish only</option>
+                </select>
+              </label>
+              <button
+                className="primary analyze-button"
+                onClick={() => void runAutomaticAnalysis()}
+                disabled={!hasLoadedVideo || videoAnalysisRunning}
+              >
+                {autoAnalysisRunning ? "Analyzing climb…" : hasLoadedVideo ? analysisScope === "timing-only" ? "Find start & finish" : "Run full analysis" : hasSelectedVideo ? "Loading video…" : "Add a video to analyze"}
+              </button>
+            </div>
+            <div className="analyze-more">
+              {autoAnalysisRunning && <button onClick={() => analysisRuns.automatic?.abort()}>Cancel</button>}
+              {hasLoadedVideo && <button className="quiet" disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={openManualStartReview}>Review timing manually</button>}
+            </div>
+            {!autoAnalysisRunning && startReviewNeeded && displayedStartSearchWindow && startSignalRaw === null && metadata && metadata.duration > displayedStartSearchWindow.end + .5 && (
+              <p className="muted">ClimbIQ searched for a start between {displayedStartSearchWindow.start.toFixed(1)} and {displayedStartSearchWindow.end.toFixed(1)}s. If yours is later, change that in Review &amp; advanced tools.</p>
+            )}
+          </div>}
+          {(!hasOpenAttempt || practiceIdForLineage(attemptLineageId)) && <PracticeWalkthrough
+            active={practiceIdForLineage(attemptLineageId)} disabled={videoAnalysisRunning || !libraryReady} canReview={hasLoadedVideo}
+            saved={openAttemptSaved} holdReviewed={getTimestamp(timestamps, "hold10").acceptanceMode === "frame-review"} bothSaved={practicePairSaved}
+            revealRequested={practiceRevealContext !== null && practiceRevealContext === analysisContextRef.current} onRevealHandled={() => setPracticeRevealContext(null)}
+            onOpen={id => { void openPractice(id); }}
+            onInspect={event => {
+              const reference = practiceRecordings.find(item => item.id === practiceIdForLineage(attemptLineageId));
+              if (reference) jumpTo(reference[event]);
+            }}
+            onReviewHold={() => {
+              const reference = practiceRecordings.find(item => item.id === practiceIdForLineage(attemptLineageId));
+              if (reference) reviewTimestamp({ label: "Practice Hold 10 contact", suggestedRawTime: reference.hold10,
+                confidence: "High", acceptLabel: "Accept Hold 10",
+                onAccept: (time, note, observationIntervalSeconds) => acceptTimestamp("hold10", time, "Manual", "High", { frameReviewed: true, observationIntervalSeconds, note }),
+              });
+            }}
+            onSave={() => { void saveCurrentSession(); }}
+          />}
+          {!hasOpenAttempt && <RecordingGuide />}
+        </div>
+      </section>
+
+      <div className="sheet">
+        {hasOpenAttempt && (
+        <Card id="save-analysis" title="Save" className="session-card">
+          <div className="session-save-summary">
+            <div><strong>{sessionName || "This climb"}</strong>
+              <p className="muted">Saves the times and tracking on this device. Keep the video file yourself.</p>
+            </div>
+            <button className="primary" onClick={saveCurrentSession} disabled={videoAnalysisRunning || !libraryReady || librarySaving}>Save Session</button>
           </div>
+          {sessionStatus && <p className="status-message" role="status">{sessionStatus}</p>}
+          <details className="session-details">
+            <summary>Name, athlete and notes</summary>
+            <div className="session-details-content">
+          <div className="form-grid">
+            <label>
+              Session name
+              <input type="text" value={sessionName} onChange={(event) => setSessionName(event.target.value)} />
+            </label>
+            <label>
+              Climber
+              <input type="text" value={climberName} onChange={(event) => setClimberName(event.target.value)} placeholder="Optional" />
+            </label>
+            <label>
+              Date
+              <input type="date" value={attemptDate} onChange={(event) => setAttemptDate(event.target.value)} />
+            </label>
+            <label>
+              Location / gym
+              <input type="text" value={attemptLocation} onChange={(event) => setAttemptLocation(event.target.value)} placeholder="Optional" />
+            </label>
+            <label>
+              Attempt type
+              <input type="text" value={attemptType} onChange={(event) => setAttemptType(event.target.value)} placeholder="Training" />
+            </label>
+          </div>
+          <label className="single-field">
+            Notes
+            <textarea
+              value={sessionNotes}
+              onChange={(event) => setSessionNotes(event.target.value)}
+              placeholder="What are you trying to verify in this run?"
+            />
+          </label>
+          <div className="button-row">
+            <button onClick={renameActiveSession} disabled={videoAnalysisRunning || !activeSessionId || !libraryReady || librarySaving}>Rename Session</button>
+            <button onClick={duplicateActiveSession} disabled={videoAnalysisRunning || !libraryReady || librarySaving}>Duplicate Session</button>
+            <button onClick={exportCurrentSession} disabled={videoAnalysisRunning || exportBusy}>Export current session</button>
+          </div>
+          <div className="session-load-row">
+            <select aria-label="Load saved session" value={activeSessionId ?? ""} onChange={(event) => loadSelectedSession(event.target.value)} disabled={videoAnalysisRunning || savedSessions.length === 0 || !libraryReady || librarySaving}>
+              <option value="">Load saved session</option>
+              {savedSessions.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.name} {session.videoFileName ? `- ${session.videoFileName}` : ""}
+                </option>
+              ))}
+            </select>
+            <button onClick={deleteActiveSession} disabled={videoAnalysisRunning || !activeSessionId || !libraryReady || librarySaving}>Delete Session</button>
+          </div>
+            </div>
+          </details>
+        </Card>
+        )}
+
+        {hasSelectedVideo && (
+          <>
+        {(effectiveBiomechanicsResult || hold10PhaseSplits.available || routeAlignment || activeHold10SecondPass || splitRows.some(row => row.value !== null)) && (
+        <Card id="splits" title="Splits" className="full splits-card">
+          {effectiveBiomechanicsResult && (
+            <>
+              <div className={hold10Contact?.detected ? "hold-contact-summary detected" : "hold-contact-summary"}>
+                <div>
+                  <strong>Hold 10 hand contact</strong>
+                  <span>
+                    {acceptedHold10.climbTime !== null
+                      ? `Accepted at ${acceptedHold10.climbTime.toFixed(3)}s after start · ${acceptedHold10.source} · ${acceptedHold10.confidence} confidence`
+                      : hold10Contact?.detected && hold10Contact.climbTime !== undefined
+                        ? `${hold10Contact.climbTime.toFixed(3)}s after start · ${hold10Contact.hand} hand · ${hold10Contact.distanceMeters?.toFixed(2)} m from the projected hold center${hold10Contact.evidence?.contactScore === undefined ? "" : ` · ${hold10Contact.evidence.contactScore.toFixed(0)}/100 evidence`}`
+                        : hold10HeightEstimate?.detected && hold10HeightEstimate.climbTime !== undefined
+                          ? `Review estimate at ${hold10HeightEstimate.climbTime.toFixed(3)}s after start · ${hold10HeightEstimate.hand} hand crossed Hold 10 height`
+                          : hold10HeightEstimate?.reason ?? hold10Contact?.reason ?? (hold10Target.source === "standard-template"
+                            ? "Hold 10 timing is paused until the visible route aligns or you mark a manual Hold 10 zone."
+                            : "Run center-of-mass analysis to check hand contact with Hold 10.")}
+                  </span>
+                  {acceptedHold10.rawTime !== null
+                    ? <small>Change it in the marker editor if it looks wrong.</small>
+                    : hold10Target.source !== "standard-template"
+                      ? <details><summary>How Hold 10 was located</summary><small>{hold10Target.reason}</small></details>
+                      : <small>{hold10HeightEstimate?.detected
+                        ? "This only shows the hand passing that height. Confirm the contact frame to use it."
+                        : "ClimbIQ needs to see the hold itself before it times the contact."}</small>}
+                </div>
+                {acceptedHold10.rawTime === null && activeHold10SecondPass && (
+                  <button disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={() => reviewRefinedHold10(activeHold10SecondPass.evidence.candidateRawTime)}>Review close-up evidence</button>
+                )}
+                {acceptedHold10.rawTime === null && !activeHold10SecondPass && hold10Contact?.detected && hold10Contact.rawTime !== undefined && (
+                  <button onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
+                    label: "Detected Hold 10 hand contact",
+                    suggestedRawTime: hold10Contact.rawTime!,
+                    confidence: hold10Contact.confidence,
+                    acceptLabel: "Set Hold 10",
+                    onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptTimestamp("hold10", rawTime, "Manual", "Medium", {
+                      frameReviewed: true, observationIntervalSeconds,
+                      detectedRawTime: hold10Contact.rawTime,
+                      offsetApplied: roundTime(rawTime - hold10Contact.rawTime!),
+                      note: `${hold10Contact.reason} Reviewed against the video frame. ${frameTimeNote ?? ""}`,
+                    }),
+                  })}>
+                    Review Hold 10
+                  </button>
+                )}
+                {acceptedHold10.rawTime === null && !activeHold10SecondPass && !hold10Contact?.detected && hold10HeightEstimate?.detected && hold10HeightEstimate.rawTime !== undefined && (
+                  <button onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
+                    label: "Possible Hold 10 height passage",
+                    suggestedRawTime: hold10HeightEstimate.rawTime!,
+                    confidence: "Low",
+                    acceptLabel: "Set Hold 10",
+                    onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptTimestamp("hold10", rawTime, "Manual", "Medium", {
+                      frameReviewed: true, observationIntervalSeconds,
+                      detectedRawTime: hold10HeightEstimate.rawTime,
+                      offsetApplied: roundTime(rawTime - hold10HeightEstimate.rawTime!),
+                      note: `${hold10HeightEstimate.reason} Confirmed manually against the contact frame. ${frameTimeNote ?? ""}`,
+                    }),
+                  })}>
+                    Review possible Hold 10
+                  </button>
+                )}
+              </div>
+              {!activeHold10SecondPass && (hold10Contact?.detected || hold10HeightEstimate?.detected ||
+                (hold10Target.source === "standard-template" && !routeAlignment && effectiveBiomechanicsResult.metrics.validFrames >= 3)) && (
+                <div className="button-row"><button disabled={videoAnalysisRunning || !hasLoadedVideo} onClick={refineCurrentHold10}>Inspect Hold 10 more closely</button>
+                  {secondPassRunning && <button onClick={() => secondPassAbortRef.current?.abort()}>Cancel closer scan</button>}
+                </div>
+              )}
+              {secondPassStatus && <p className="status-message" role="status">{secondPassStatus}</p>}
+              {finishTrimmedBiomechanics?.cutoff.source === "top-completion" && (
+                <p className="status-message">
+                  Tracking stops at the top, {finishTrimmedBiomechanics.cutoff.cutoffRawTime.toFixed(3)}s into the video. The way down is left out.
+                </p>
+              )}
+            </>
+          )}
           {routeAlignment && (
-            <p className={routeAlignment.aligned || routeAlignment.holds.length ? "status-message" : "guidance"}>
+            <p className={routeAlignment.aligned ? "muted" : "guidance"}>
               {routeAlignment.aligned
-                ? `Route registered: ${routeAlignment.diagnostics.matchedHoldIds.length}/20 visible holds matched. Number markers now sit on the detected holds.`
+                ? `Matched ${routeAlignment.diagnostics.matchedHoldIds.length} of 20 holds in the video.${describeProjectedHolds(routeAlignment)}`
                 : routeAlignment.holds.length
-                  ? `Partial route: ${routeAlignment.holds.length}/20 direct hold silhouettes matched. Uncertain markers and Hold 10 are hidden. ${routeAlignment.reason}`
-                  : `Route markers hidden: ${routeAlignment.reason}`}
+                  ? `Matched ${routeAlignment.holds.length} of 20 holds. Unsure ones, including Hold 10, are hidden. ${routeAlignment.reason}`
+                  : `Holds not shown: ${routeAlignment.reason}`}
             </p>
           )}
-          {activeHold10SecondPass && <Suspense fallback={<p className="muted">Preparing Hold 10 evidence…</p>}>
+          {activeHold10SecondPass && <Suspense fallback={<p className="muted">Preparing Hold 10 frames…</p>}>
             <Hold10SecondPassPanel result={activeHold10SecondPass} disabled={videoAnalysisRunning} onReview={reviewRefinedHold10} />
           </Suspense>}
-          <button style={visibleTimestampReview ? { display: "none" } : undefined} disabled={videoAnalysisRunning || !hasLoadedVideo || startSignalRaw === null} onClickCapture={focusReviewOpener} onClick={openGuidedFinishReview}>Review finish / mark pad</button>
-          {videoRestoreStatus && <p className="status-message">{videoRestoreStatus}</p>}
+          {hold10PhaseSplits.available ? (
+            <>
+              <div className="split-grid hold10-phase-grid" aria-label="Hold 10 race phases">
+                <Metric
+                  label="Start → Hold 10"
+                  value={`${hold10PhaseSplits.startToHold10Seconds!.toFixed(3)}s`}
+                />
+                <Metric
+                  label="Hold 10 → Finish"
+                  value={`${hold10PhaseSplits.hold10ToFinishSeconds!.toFixed(3)}s`}
+                />
+              </div>
+              <p className="muted">
+                {(hold10PhaseSplits.hold10Share! * 100).toFixed(1)}% of the climb was below Hold 10. {hold10PhaseSplits.slowerPhase === "balanced"
+                  ? "The two phases are within 0.050s of each other."
+                  : `The ${hold10PhaseSplits.slowerPhase === "start-to-hold10" ? "bottom" : "top"} took ${hold10PhaseSplits.phaseDifferenceSeconds!.toFixed(3)}s longer.`} {hold10PhaseSplits.confidence} Hold 10 confidence.
+              </p>
+            </>
+          ) : (
+            <p className="muted">Confirm Hold 10 to split the climb into bottom and top.</p>
+          )}
+          <details className="help-details">
+            <summary>All splits</summary>
+            <div className="split-grid">
+              {splitRows.map((row) => (
+                <Metric key={row.label} label={row.label} value={row.value === null ? "Not set" : `${row.value.toFixed(3)}s`} />
+              ))}
+            </div>
+          </details>
+        </Card>
+        )}
+
+        <Card id="center-of-mass" title="Body movement" className="full insights-card">
+          <Suspense fallback={<p className="muted">Opening body tracking…</p>}>
+            <BiomechanicsPanel
+              key={`${videoUrl ?? "no-video"}:${activeSessionId ?? "unsaved-session"}`}
+              videoRef={videoRef}
+              metadata={metadata}
+              currentTime={currentTime}
+              startRawTime={startSignalRaw}
+              finishRawTime={getTimestamp(timestamps, "finishPad").rawTime}
+              fallbackFinishRawTime={analysisFinishFallbackRawTime}
+              identityZone={zones.startBody}
+              session={biomechanics}
+              displayResult={effectiveBiomechanicsResult}
+              finishCutoff={finishTrimmedBiomechanics?.cutoff}
+              analysisBlocked={videoAnalysisRunning}
+              onSessionChange={(nextSession) => {
+                if (nextSession.calibration !== biomechanics.calibration) {
+                  setRouteAlignment(null);
+                }
+                setBiomechanics(nextSession);
+              }}
+              onRunningChange={setBiomechanicsRunning}
+              onJump={jumpTo}
+              runVideoTask={runNamedVideoTask}
+              onLocateRoute={locateVisibleRouteHolds}
+            />
+          </Suspense>
         </Card>
 
-        <details className="advanced-workspace full" id="review-tools">
+          </>
+        )}
+
+        {!hasOpenAttempt && new URLSearchParams(location.search).has("coachingReview") && (
+          <Card id="coaching-review" title="Coaching">
+            <Suspense fallback={<p className="muted">Opening your review…</p>}>
+              <CoachingReviewPanel getCurrentSession={() => buildSessionSnapshot()} sessions={[]} onJump={jumpTo} disabled />
+            </Suspense>
+          </Card>
+        )}
+
+        {hasOpenAttempt && (
+        <Card id="coaching-review" title="Coaching">
+          <Suspense fallback={<p className="muted">Opening your review…</p>}>
+            <CoachingReviewPanel
+              key={coachingSourceKey}
+              getCurrentSession={() => buildSessionSnapshot()}
+              sessions={savedSessions}
+              onJump={jumpTo}
+              disabled={videoAnalysisRunning}
+              canSeek={hasLoadedVideo}
+            />
+          </Suspense>
+        </Card>
+        )}
+
+        {hasSelectedVideo && (
+          <>
+        <Card id="timing-markers" title="Markers" className="full results-card">
+          <details className="results-details">
+            <summary>
+              <span><strong>Edit exact times</strong><small>Nothing changes unless you change it here.</small></span>
+            </summary>
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Marker</th>
+                  <th>Video time</th>
+                  <th>Climb time</th>
+                  <th>Source</th>
+                  <th>Confidence</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {timestamps.map((item) => (
+                  <tr key={`${item.id}:${videoUrl ?? "no-video"}:${activeSessionId ?? "draft"}`}>
+                    <td>{item.label}</td>
+                    <td>{formatTime(item.rawTime)}</td>
+                    <td>{formatTime(item.climbTime)}</td>
+                    <td>{item.source}</td>
+                    <td>{item.confidence}</td>
+                    <td>
+                      <div className="table-actions">
+                        {item.rawTime !== null && (
+                          <>
+                            <button
+                              disabled={videoAnalysisRunning}
+                              onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
+                                label: item.label,
+                                suggestedRawTime: item.rawTime!,
+                                confidence: item.confidence,
+                                acceptLabel: "Update marker",
+                                onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptManualTimestamp(item.id, rawTime, {
+                                  frameReviewed: true, observationIntervalSeconds,
+                                  detectedRawTime: item.rawTime ?? undefined,
+                                  offsetApplied: item.rawTime === null ? undefined : roundTime(rawTime - item.rawTime),
+                                  note: `Accepted time reviewed and adjusted in the video player. ${frameTimeNote ?? ""}`,
+                                }),
+                              })}
+                            >
+                              Review
+                            </button>
+                            <button disabled={videoAnalysisRunning} onClick={() => clearTimestamp(item.id)}>Clear</button>
+                          </>
+                        )}
+                        <button disabled={videoAnalysisRunning || !hasLoadedVideo} onClick={() => {
+                          const video = videoRef.current;
+                          if (!video || video.seeking || !video.paused) { setTimestampStatus("Pause the video and wait for the frame before setting a marker."); return; }
+                          acceptManualTimestamp(item.id, video.currentTime, { note: "Set from the paused video cursor; a decoded-frame timestamp was not requested." });
+                        }}>Set current</button>
+                        <input
+                          aria-label={`${item.label} raw video time`}
+                          disabled={videoAnalysisRunning}
+                          inputMode="decimal"
+                          placeholder="Raw"
+                          onBlur={(event) => { if (setTimestampFromInput(item.id, event.target.value, "raw")) event.currentTarget.value = ""; }}
+                          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                        />
+                        <input
+                          aria-label={`${item.label} climb time`}
+                          inputMode="decimal"
+                          placeholder="Climb"
+                          disabled={videoAnalysisRunning || startSignalRaw === null}
+                          onBlur={(event) => { if (setTimestampFromInput(item.id, event.target.value, "climb")) event.currentTarget.value = ""; }}
+                          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+                        />
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {timestampStatus && <p className="error-message" role="alert">{timestampStatus}</p>}
+          </details>
+        </Card>
+
+        <details className="advanced-workspace" id="review-tools" onToggle={event => { if (event.target === event.currentTarget) setReviewToolsOpen(event.currentTarget.open); }}>
           <summary>
-            <span><strong>Review & advanced tools</strong><small>Only open this when an automatic suggestion needs a closer look.</small></span>
-            <span className="advanced-summary-action">Open controls</span>
+            <span><strong>Review & advanced tools</strong><small>Lane, light and timing settings for when the automatic result needs help.</small></span>
           </summary>
           <div className="advanced-workspace-grid">
         <Card id="zones" title="Manual lane setup" className="full secondary-card">
           <details className="section-details">
             <summary>
               <span>Open manual zone setup</span>
-              <small>Correct the athlete lane, start light, or projected Hold 10 only when automatic setup needs help.</small>
+              <small>For when ClimbIQ picks the wrong lane, light or Hold 10.</small>
             </summary>
             <div className="section-details-content">
           <div className="toolbar">
@@ -4085,7 +4420,7 @@ function App() {
             </button>
           </div>
           <p className="muted zone-helper">
-            Zones are normally unnecessary. If two climbers are visible, draw one rough Start Body Zone around your climber to guide analysis to that lane. Draw a Start Light Zone only if automatic sensor discovery fails. If the numbered route overlay places Hold 10 incorrectly, draw a small Hold 10 Zone over the real hold to correct contact timing.
+            Two climbers in view? Draw a Start Body Zone around yours. Draw a Start Light Zone tightly around the light if ClimbIQ misses it, or a small Hold 10 Zone if the overlay is off.
           </p>
 
           {capturedFrame ? (
@@ -4120,7 +4455,7 @@ function App() {
               onApply={commitZone} /> : null}
             </>
           ) : (
-            <p className="muted">Capture a frame to draw normalized detection zones.</p>
+            <p className="muted">Capture a frame to draw on.</p>
           )}
           <ZoneWarnings zones={zones} />
             </div>
@@ -4129,7 +4464,7 @@ function App() {
 
         <Card id="timing" title="Start timing">
           <p className="muted">
-            Automatic analysis searches the selected opening window. If the start signal occurs later in your recording, expand the window in Manual timing settings below. Review uncertain cues before comparing attempts.
+            With a clear lane light, ClimbIQ reads the whole video. Without one, it looks for the start inside the window below. Change the window to time a different climb.
           </p>
           <details className="help-details">
             <summary>Manual timing settings</summary>
@@ -4304,7 +4639,7 @@ function App() {
         </Card>
 
         <Card title="First movement">
-          <p className="muted">Quick Analyze runs this automatically after the color-defined start. Open settings only when manual tuning is needed.</p>
+          <p className="muted">Runs by itself after the start is found. Change the settings only if it gets it wrong.</p>
           <details className="help-details">
             <summary>Manual movement settings</summary>
           <label className="single-field">
@@ -4423,12 +4758,12 @@ function App() {
 
         <Card title="Finish timing">
           <p className="muted">
-            ClimbIQ follows the same selected lane light for up to 30 seconds after the start. It learns the during-climb state, timestamps the first persistent switch to the opposite calibrated state, and verifies it afterward—whether the video shows blue → green or green → blue.
+            ClimbIQ watches your lane light for up to 30 seconds after the start and stops the clock when it changes back.
           </p>
           <div className="button-row">
             <button
               className="primary"
-              disabled={videoAnalysisRunning || startSignalRaw === null || !zones.startLight || !calibrationReady}
+              disabled={videoAnalysisRunning || startSignalRaw === null}
               onClick={runAutomaticFinishDetection}
             >
               {finishRunning ? "Finding finish…" : "Find finish automatically"}
@@ -4468,7 +4803,7 @@ function App() {
           {!finishResult?.detected && Boolean(finishResult?.candidates?.length) && startSignalRaw !== null && (
             <details className="technical-details">
               <summary>Inspect unverified color changes</summary>
-              <p className="muted">These are not verified finish events. Digits, clothing, and reflections can change color. Use the full video to locate actual pad contact.</p>
+              <p className="muted">These are not verified finishes. Digits, clothing and reflections can change color too. Find the pad contact in the video.</p>
               <div className="button-row">
                 {finishResult!.candidates!.slice(0, 5).map((candidate, index) => (
                   <button key={`${candidate.rawTime}-${index}`} disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
@@ -4537,326 +4872,44 @@ function App() {
           </div>
         </details>
 
-        <Card id="timing-markers" title="Timing markers" className="full results-card">
-          <details className="results-details">
-            <summary>
-              <span><strong>Review or edit exact timing markers</strong><small>Automatic results stay untouched unless you change them here.</small></span>
-              <span>Open marker editor</span>
-            </summary>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Marker</th>
-                  <th>Raw video time</th>
-                  <th>Climb time after Start Signal</th>
-                  <th>Source</th>
-                  <th>Confidence</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {timestamps.map((item) => (
-                  <tr key={`${item.id}:${videoUrl ?? "no-video"}:${activeSessionId ?? "draft"}`}>
-                    <td>{item.label}</td>
-                    <td>{formatTime(item.rawTime)}</td>
-                    <td>{formatTime(item.climbTime)}</td>
-                    <td>{item.source}</td>
-                    <td>{item.confidence}</td>
-                    <td>
-                      <div className="table-actions">
-                        {item.rawTime !== null && (
-                          <>
-                            <button
-                              disabled={videoAnalysisRunning}
-                              onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
-                                label: item.label,
-                                suggestedRawTime: item.rawTime!,
-                                confidence: item.confidence,
-                                acceptLabel: "Update marker",
-                                onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptManualTimestamp(item.id, rawTime, {
-                                  frameReviewed: true, observationIntervalSeconds,
-                                  detectedRawTime: item.rawTime ?? undefined,
-                                  offsetApplied: item.rawTime === null ? undefined : roundTime(rawTime - item.rawTime),
-                                  note: `Accepted time reviewed and adjusted in the video player. ${frameTimeNote ?? ""}`,
-                                }),
-                              })}
-                            >
-                              Review
-                            </button>
-                            <button disabled={videoAnalysisRunning} onClick={() => clearTimestamp(item.id)}>Clear</button>
-                          </>
-                        )}
-                        <button disabled={videoAnalysisRunning || !hasLoadedVideo} onClick={() => {
-                          const video = videoRef.current;
-                          if (!video || video.seeking || !video.paused) { setTimestampStatus("Pause the video and wait for the frame before setting a marker."); return; }
-                          acceptManualTimestamp(item.id, video.currentTime, { note: "Set from the paused video cursor; a decoded-frame timestamp was not requested." });
-                        }}>Set current</button>
-                        <input
-                          aria-label={`${item.label} raw video time`}
-                          disabled={videoAnalysisRunning}
-                          inputMode="decimal"
-                          placeholder="Raw"
-                          onBlur={(event) => { if (setTimestampFromInput(item.id, event.target.value, "raw")) event.currentTarget.value = ""; }}
-                          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-                        />
-                        <input
-                          aria-label={`${item.label} climb time`}
-                          inputMode="decimal"
-                          placeholder="Climb"
-                          disabled={videoAnalysisRunning || startSignalRaw === null}
-                          onBlur={(event) => { if (setTimestampFromInput(item.id, event.target.value, "climb")) event.currentTarget.value = ""; }}
-                          onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
-                        />
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {timestampStatus && <p className="error-message" role="alert">{timestampStatus}</p>}
-          </details>
-        </Card>
-
-        <Card id="splits" title="Performance splits" className="full splits-card">
-          {effectiveBiomechanicsResult && (
-            <>
-              <p className="muted">
-                Wall halves and thirds come from upward center-of-mass progress. Hold 10 is timed separately only when a tracked hand settles near the projected Hold 10 marker.
-              </p>
-              <div className={hold10Contact?.detected ? "hold-contact-summary detected" : "hold-contact-summary"}>
-                <div>
-                  <strong>Hold 10 hand contact</strong>
-                  <span>
-                    {acceptedHold10.climbTime !== null
-                      ? `Accepted at ${acceptedHold10.climbTime.toFixed(3)}s after start · ${acceptedHold10.source} · ${acceptedHold10.confidence} confidence`
-                      : hold10Contact?.detected && hold10Contact.climbTime !== undefined
-                        ? `${hold10Contact.climbTime.toFixed(3)}s after start · ${hold10Contact.hand} hand · ${hold10Contact.distanceMeters?.toFixed(2)} m from the projected hold center${hold10Contact.evidence?.contactScore === undefined ? "" : ` · ${hold10Contact.evidence.contactScore.toFixed(0)}/100 evidence`}`
-                        : hold10HeightEstimate?.detected && hold10HeightEstimate.climbTime !== undefined
-                          ? `Review estimate at ${hold10HeightEstimate.climbTime.toFixed(3)}s after start · ${hold10HeightEstimate.hand} hand crossed Hold 10 height`
-                          : hold10HeightEstimate?.reason ?? hold10Contact?.reason ?? (hold10Target.source === "standard-template"
-                            ? "Hold 10 timing is paused until the visible route aligns or you mark a manual Hold 10 zone."
-                            : "Run center-of-mass analysis to check hand contact with Hold 10.")}
-                  </span>
-                  <small>{acceptedHold10.rawTime !== null
-                    ? "The accepted contact frame drives the two race-phase splits below. Reopen it from the marker editor to adjust or clear it."
-                    : hold10Target.source === "standard-template"
-                    ? hold10HeightEstimate?.detected
-                      ? "Height crossing is only a review aid; it is not treated as Hold 10 contact until you confirm the exact frame."
-                      : "The generic diagram is used only as a search prior; ClimbIQ will not time contact from its unregistered position."
-                    : hold10Target.reason}</small>
-                </div>
-                {acceptedHold10.rawTime === null && activeHold10SecondPass && (
-                  <button disabled={videoAnalysisRunning} onClickCapture={focusReviewOpener} onClick={() => reviewRefinedHold10(activeHold10SecondPass.evidence.candidateRawTime)}>Review close-up evidence</button>
-                )}
-                {acceptedHold10.rawTime === null && !activeHold10SecondPass && hold10Contact?.detected && hold10Contact.rawTime !== undefined && (
-                  <button onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
-                    label: "Detected Hold 10 hand contact",
-                    suggestedRawTime: hold10Contact.rawTime!,
-                    confidence: hold10Contact.confidence,
-                    acceptLabel: "Set Hold 10",
-                    onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptTimestamp("hold10", rawTime, "Manual", "Medium", {
-                      frameReviewed: true, observationIntervalSeconds,
-                      detectedRawTime: hold10Contact.rawTime,
-                      offsetApplied: roundTime(rawTime - hold10Contact.rawTime!),
-                      note: `${hold10Contact.reason} Reviewed against the video frame. ${frameTimeNote ?? ""}`,
-                    }),
-                  })}>
-                    Review Hold 10
-                  </button>
-                )}
-                {acceptedHold10.rawTime === null && !activeHold10SecondPass && !hold10Contact?.detected && hold10HeightEstimate?.detected && hold10HeightEstimate.rawTime !== undefined && (
-                  <button onClickCapture={focusReviewOpener} onClick={() => reviewTimestamp({
-                    label: "Possible Hold 10 height passage",
-                    suggestedRawTime: hold10HeightEstimate.rawTime!,
-                    confidence: "Low",
-                    acceptLabel: "Set Hold 10",
-                    onAccept: (rawTime, frameTimeNote, observationIntervalSeconds) => acceptTimestamp("hold10", rawTime, "Manual", "Medium", {
-                      frameReviewed: true, observationIntervalSeconds,
-                      detectedRawTime: hold10HeightEstimate.rawTime,
-                      offsetApplied: roundTime(rawTime - hold10HeightEstimate.rawTime!),
-                      note: `${hold10HeightEstimate.reason} Confirmed manually against the contact frame. ${frameTimeNote ?? ""}`,
-                    }),
-                  })}>
-                    Review possible Hold 10
-                  </button>
-                )}
-              </div>
-              {!activeHold10SecondPass && (hold10Contact?.detected || hold10HeightEstimate?.detected ||
-                (hold10Target.source === "standard-template" && !routeAlignment && effectiveBiomechanicsResult.metrics.validFrames >= 3)) && (
-                <div className="button-row"><button disabled={videoAnalysisRunning || !hasLoadedVideo} onClick={refineCurrentHold10}>Inspect Hold 10 more closely</button>
-                  {secondPassRunning && <button onClick={() => secondPassAbortRef.current?.abort()}>Cancel closer scan</button>}
-                </div>
-              )}
-              {secondPassStatus && <p className="status-message" role="status">{secondPassStatus}</p>}
-              {finishTrimmedBiomechanics?.cutoff.source === "top-completion" && (
-                <p className="status-message">
-                  COM stopped at {finishTrimmedBiomechanics.cutoff.cutoffRawTime.toFixed(3)}s raw when the athlete completed the top. Post-finish descent is excluded from the path, speed, and splits.
-                </p>
-              )}
-            </>
-          )}
-          {hold10PhaseSplits.available ? (
-            <>
-              <div className="split-grid hold10-phase-grid" aria-label="Hold 10 race phases">
-                <Metric
-                  label="Start → Hold 10"
-                  value={`${hold10PhaseSplits.startToHold10Seconds!.toFixed(3)}s`}
-                />
-                <Metric
-                  label="Hold 10 → Finish"
-                  value={`${hold10PhaseSplits.hold10ToFinishSeconds!.toFixed(3)}s`}
-                />
-              </div>
-              <p className="muted">
-                Contact-defined race phases · {(hold10PhaseSplits.hold10Share! * 100).toFixed(1)}% before Hold 10 and {((1 - hold10PhaseSplits.hold10Share!) * 100).toFixed(1)}% after · {hold10PhaseSplits.slowerPhase === "balanced"
-                  ? "phases are balanced within 0.050s"
-                  : `${hold10PhaseSplits.slowerPhase === "start-to-hold10" ? "bottom phase" : "top phase"} took ${hold10PhaseSplits.phaseDifferenceSeconds!.toFixed(3)}s longer`} · {hold10PhaseSplits.confidence} Hold 10 confidence. These are separate from the wall-height halves below.
-              </p>
-            </>
-          ) : (
-            <p className="guidance">Start → Hold 10 and Hold 10 → Finish appear after Hold 10 hand contact is verified.</p>
-          )}
-          {routeSplitAnalysis?.available && ["Medium", "High"].includes(routeSplitAnalysis.confidence) ? (
-            <>
-              <div className="split-grid automatic-split-grid">
-                {routeSplitAnalysis.halfway.climbTime !== undefined && effectiveBiomechanicsResult && (
-                  <>
-                    <Metric
-                      label="Wall-height lower half"
-                      value={`${routeSplitAnalysis.halfway.climbTime.toFixed(3)}s`}
-                    />
-                    <Metric
-                      label="Wall-height upper half"
-                      value={`${Math.max(0, effectiveBiomechanicsResult.endRawTime - effectiveBiomechanicsResult.startRawTime - routeSplitAnalysis.halfway.climbTime).toFixed(3)}s`}
-                    />
-                  </>
-                )}
-                {routeSplitAnalysis.sections.filter((section) => section.available).map((section) => (
-                  <Metric
-                    key={section.id}
-                    label={section.label}
-                    value={`${section.sectionTimeSeconds!.toFixed(3)}s`}
-                  />
-                ))}
-              </div>
-              {!routeSplitAnalysis.halfway.available && (
-                <p className="muted">Wall-height halves unavailable: {routeSplitAnalysis.halfway.reason}</p>
-              )}
-              {routeSplitAnalysis.slowestSectionId && (
-                <p className="status-message">
-                  Slowest wall section: {routeSplitAnalysis.sections.find((section) => section.id === routeSplitAnalysis.slowestSectionId)?.label}. Open Center of Mass below to review that section in the video.
-                </p>
-              )}
-            </>
-          ) : routeSplitAnalysis?.available ? (
-            <p className="guidance">Wall-section estimates are withheld here because overall COM tracking confidence is {routeSplitAnalysis.confidence.toLowerCase()}. Review the diagnostic section in Performance insights instead.</p>
-          ) : (
-            <p className="guidance">Run center-of-mass analysis to calculate wall-height halves and thirds automatically.</p>
-          )}
-          <details className="help-details">
-            <summary>Manual and contact-based splits</summary>
-            <div className="split-grid">
-              {splitRows.map((row) => (
-                <Metric key={row.label} label={row.label} value={row.value === null ? "Not set" : `${row.value.toFixed(3)}s`} />
-              ))}
-            </div>
-          </details>
-        </Card>
-
-        <Card id="center-of-mass" title="Performance insights" className="full insights-card">
-          <Suspense fallback={<p className="muted">Preparing on-device performance tools…</p>}>
-            <BiomechanicsPanel
-              key={`${videoUrl ?? "no-video"}:${activeSessionId ?? "unsaved-session"}`}
-              videoRef={videoRef}
-              metadata={metadata}
-              currentTime={currentTime}
-              startRawTime={startSignalRaw}
-              finishRawTime={getTimestamp(timestamps, "finishPad").rawTime}
-              fallbackFinishRawTime={analysisFinishFallbackRawTime}
-              identityZone={zones.startBody}
-              session={biomechanics}
-              displayResult={effectiveBiomechanicsResult}
-              finishCutoff={finishTrimmedBiomechanics?.cutoff}
-              analysisBlocked={videoAnalysisRunning}
-              onSessionChange={(nextSession) => {
-                if (nextSession.calibration !== biomechanics.calibration) {
-                  setRouteAlignment(null);
-                }
-                setBiomechanics(nextSession);
-              }}
-              onRunningChange={setBiomechanicsRunning}
-              onJump={jumpTo}
-              runVideoTask={runNamedVideoTask}
-              onLocateRoute={locateVisibleRouteHolds}
-            />
-          </Suspense>
-        </Card>
-
-        <Card id="export" title="Save & export" className="full secondary-card export-card">
-          <p className="muted">
-            Export a human-readable Obsidian note or machine-readable JSON dataset. Videos are not stored or uploaded.
-          </p>
+        <Card id="export" title="Export" className="export-card">
           <div className="button-row">
             <button className="primary" onClick={downloadMarkdown} disabled={exportBusy}>{NATIVE_APP ? "Share report" : "Download report"}</button>
             <button onClick={downloadDatasetJson} disabled={exportBusy}>{NATIVE_APP ? "Share data" : "Download data"}</button>
           </div>
+          <p className="muted">The report is a readable note. The data file is JSON. Neither includes your video.</p>
           {exportStatus && <p className="status-message">{exportStatus}</p>}
           <details className="help-details">
-            <summary>Copy and Obsidian options</summary>
-            <div className="button-row compact-row">
+            <summary>Copy or save to Obsidian</summary>
+            <div className="button-row">
               <button onClick={copyObsidianNote}>Copy Obsidian note</button>
               <button onClick={copyDatasetJson}>Copy JSON</button>
               <button onClick={chooseObsidianFolder}>Choose Obsidian folder</button>
               <button onClick={saveExportsToObsidianFolder}>Save report + data to folder</button>
-              {obsidianFolderName && <span className="time-pill">Folder: {obsidianFolderName}</span>}
             </div>
-            <p className="muted">
-              Direct folder saving works only in supported desktop browsers. Downloads and copy buttons work everywhere.
-            </p>
-            <p>
-              ClimbIQ uses an on-device pretrained pose model but does not train a custom model. Exports create a labeled history for comparing attempts and improving future timing and coaching workflows.
-            </p>
-            <div className="mini-table">
-              <div><span>Vault</span><span>ClimbIQ Training Log/</span></div>
-              <div><span>Folder</span><span>Attempts/</span></div>
-              <div><span>Folder</span><span>Exports/</span></div>
-              <div><span>Folder</span><span>Debug Reports/</span></div>
-              <div><span>Folder</span><span>Templates/</span></div>
-            </div>
-            <ol className="help-list">
-              <li>Create an Obsidian vault called ClimbIQ Training Log.</li>
-              <li>Create folders: Attempts, Exports, Debug Reports, Templates.</li>
-              <li>After analyzing a climb, download the report or copy the Obsidian note.</li>
-              <li>Save the Markdown note into Attempts.</li>
-              <li>Save the JSON export into Exports.</li>
-              <li>Keep videos local. ClimbIQ only stores the video file name, not the actual video.</li>
-            </ol>
+            {obsidianFolderName && <p className="muted">Folder: {obsidianFolderName}</p>}
+            <p className="muted">Saving to a folder needs a desktop browser that supports it. A tidy vault: Attempts for notes, Exports for JSON.</p>
           </details>
         </Card>
           </>
         )}
 
-        <Card id="saved-attempts" title="Saved attempts & comparison" className="full secondary-card comparison-card">
-          {!libraryReady && !libraryError && <p role="status">Opening your saved attempts…</p>}
-          {libraryError && <div role="alert"><p>{libraryError}</p>
-            {libraryConflict && hasOpenAttempt && <p>Your open analysis will stay available as an unsaved copy. Reload the library, then save it as a separate copy or export it.</p>}
+        <Card id="saved-attempts" title="Saved climbs" className="comparison-card">
+          {!libraryReady && !libraryError && <p role="status">Opening your saved climbs…</p>}
+          {libraryError && <div role="alert" className="library-alert"><p>{libraryError}</p>
+            {libraryConflict && hasOpenAttempt && <p>Your open climb is kept as an unsaved copy. Reload the library, then save or export it.</p>}
             <button onClick={reloadSavedAttempts} disabled={librarySaving}>{libraryConflict ? "Reload latest saved attempts" : "Retry loading saved attempts"}</button>
           </div>}
           {libraryNotice && <p className="muted">{libraryNotice}</p>}
-          {librarySaving && <p role="status">Saving your changes…</p>}
+          {librarySaving && <p role="status">Saving…</p>}
           {recentlyDeletedSession && <button type="button" onClick={undoSessionDeletion} disabled={videoAnalysisRunning || !libraryReady}>Undo last deletion</button>}
           <SavedAttemptsPanel sessions={savedSessions} activeSessionId={activeSessionId} onLoad={loadSelectedSession}
             disabled={videoAnalysisRunning || !libraryReady || librarySaving} loading={!libraryReady} />
-          <Suspense fallback={<p className="muted">Preparing saved attempt comparison…</p>}>
+          <Suspense fallback={<p className="muted">Opening the comparison…</p>}>
             <AttemptComparisonPanel sessions={savedSessions} />
           </Suspense>
           <div className="library-transfer">
-            <div>
-              <strong>Back up or move your attempts</strong>
-              <p className="muted">Saved on this device. Export a library backup to keep another copy or import it on a different device. Keep your original videos separately.</p>
-            </div>
+            <p className="muted">Saved on this device only. Export a backup to keep a copy or move to another device.</p>
             <div className="button-row">
               <button onClick={exportSessionLibrary} disabled={savedSessions.length === 0 || videoAnalysisRunning || !libraryReady || librarySaving || exportBusy}>
                 Export saved library
@@ -4869,11 +4922,11 @@ function App() {
             {libraryStatus && <p className="status-message" role="status">{libraryStatus}</p>}
           </div>
         </Card>
+      </div>
 
-      </section>
       <footer className="build-identity" data-build-identity={APP_BUILD.commitSha ?? "unknown"}>ClimbIQ {formatBuildIdentity(APP_BUILD)}</footer>
       <MobileWorkflow hasVideo={hasLoadedVideo} hasResults={hasOpenAttempt && calculatedClimbTime !== null} analysisRunning={videoAnalysisRunning} savedCount={savedSessions.length} />
-      <AnalysisActivity active={autoAnalysisRunning} status={autoAnalysisStatus} onCancel={() => analysisRuns.automatic?.abort()} />
+      <AnalysisActivity active={autoAnalysisRunning} time={tracking ? calculatedClimbTime?.toFixed(3) : undefined} status={autoAnalysisStatus} onCancel={() => analysisRuns.automatic?.abort()} />
     </main>
   );
 }
@@ -4892,7 +4945,7 @@ function Card({
   return (
     <section id={id} className={`card ${className}`}>
       <h2>{title}</h2>
-      {children}
+      <div className="card-body">{children}</div>
     </section>
   );
 }

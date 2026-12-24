@@ -52,11 +52,12 @@ while (queue.length) {
   const bytes = await readFile(buildPath(url));
   const source = bytes.toString();
   visited.set(url.href, { bytes, url });
-  for (const match of source.matchAll(/new\s+Worker\(\s*new\s+URL\(\s*["']([^"']+)["']/g)) {
+  // Bundlers may emit these specifiers as template literals.
+  for (const match of source.matchAll(/new\s+Worker\(\s*new\s+URL\(\s*["'`]([^"'`]+)["'`]/g)) {
     const candidate = new URL(match[1], url);
     if (/\/poseInference\.worker-[^/]+\.js$/.test(candidate.pathname)) workerReference = { url: candidate, importer: url };
   }
-  for (const match of source.matchAll(/\b(?:from|import)\s*(?:\(\s*)?["']([^"']+\.js(?:\?[^"']*)?)["']/g)) {
+  for (const match of source.matchAll(/\b(?:from|import)\s*(?:\(\s*)?["'`]([^"'`]+\.js(?:\?[^"'`]*)?)["'`]/g)) {
     const imported = new URL(match[1], url);
     if (imported.origin === new URL(buildOrigin).origin) queue.push(imported);
   }
