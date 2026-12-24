@@ -3,6 +3,22 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Replay your climb on a drawn wall — 2026-12-23 (0.32.0)
+
+- Replay a tracked climb on a drawn speed wall. Play it at full, half or quarter
+  speed, scrub it, follow the climber or see the whole wall, and jump to the same
+  moment in the video.
+- Race a saved climb. It climbs beside you as a ghost and the gap shows who is
+  ahead. The video is not needed for a saved climb to replay.
+- Save the body joints a replay needs. Climbs saved before this version kept only
+  the hands, so they show as a dot instead of a body.
+- Leave a gap where tracking lost the climber rather than drawing invented
+  movement. Distance off the wall is not measured; the drawing uses a fixed guess.
+- Give the whole app one dark look, a climbing wall on the opening screen and a
+  display typeface served from the app itself.
+- Say the Hold 10 result in one line and keep the scan numbers under
+  **How this was found**.
+
 ## Lane clock, better tracking and a new look — 2026-12-23 (0.31.0)
 
 - Time climbs from the wall's own lane light. ClimbIQ now reads every frame and

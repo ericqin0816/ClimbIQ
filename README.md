@@ -76,6 +76,7 @@ correcting a marker cannot turn one climb into two performances.
 | Start and finish | The lane's own floor light, read from every frame of the video. Without a clear light, countdown audio and light changes checked against athlete motion. Weak evidence stays available for review. |
 | First movement | Pixel motion near the selected climber. This is not an electronic reaction-time measurement. |
 | Start → Hold 10 → Finish | Contact-defined phases, shown after the Hold 10 frame has been reviewed and accepted. A halfway height crossing is a separate estimate. |
+| Replay | The tracked body placed on a drawn wall, with a saved climb as a ghost if you choose one. Its distance off the wall is a fixed guess, not a measurement. |
 | Motion and wall sections | MediaPipe pose tracking projected onto a calibrated wall plane. Camera movement, occlusion, and uncertain geometry can make these results unavailable. |
 
 You can inspect and correct individual markers. Exports retain their evidence

@@ -9,7 +9,7 @@ and explicit lane-selection workflows. It retains abstentions and failed
 experiments. The release snapshots below are historical; their acceptance and
 tracking counts are not current accuracy estimates.
 
-## Current release: 0.31.0, lane clock
+## Lane clock, 0.31.0 (timing unchanged in 0.32.0)
 
 Totals are compared with a known total for eight private phone recordings. Three
 totals are official. Five were read by eye from the wall timer in the video.
