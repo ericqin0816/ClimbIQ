@@ -30,12 +30,14 @@ function restoredAnalysis(data: any) {
   return { ...state, automatic };
 }
 
-test("main Cancel releases automatic analysis while real audio decode settlement remains pending", async ({ page }, info) => {
+// The start-beep timer answers this clip by itself, so the older cue search is asked for by address.
+for (const [search, address] of [["start beeps", "/"], ["cue search", "/?timing=cues"]]) {
+test(`main Cancel releases automatic analysis while real audio decode settlement remains pending (${search})`, async ({ page }, info) => {
   test.setTimeout(90_000);
   test.skip(process.platform === "win32" && info.project.name.startsWith("webkit"), "macOS CI exercises native WebKit codecs.");
   expect(createHash("sha256").update(await readFile(fixture)).digest("hex"))
     .toBe("d50025ef6d94a03154bb09375240f366d0d40d0463c041478b969808420fd864");
-  await page.goto("/");
+  await page.goto(address);
   await info.attach("served-build", { body: JSON.stringify(await (await page.request.get("/build-info.json")).json()), contentType: "application/json" });
   await expect(page.locator("[data-session-storage-state]")).toHaveAttribute("data-session-storage-state", "ready");
   await page.getByLabel("Choose video", { exact: true }).setInputFiles(fixture);
@@ -48,7 +50,8 @@ test("main Cancel releases automatic analysis while real audio decode settlement
   await expect(analyze).toBeEnabled({ timeout: 60_000 });
   const previous = await dataset(page, info, "before-cancel-existing-analysis");
   const candidateCount = Object.values(previous.candidates).reduce((sum: number, value: any) => sum + value.length, 0);
-  expect(candidateCount).toBeGreaterThan(0);
+  if (search === "cue search") expect(candidateCount).toBeGreaterThan(0);
+  else expect(previous.acceptedTimestamps.find((marker: any) => marker.markerId === "startSignal").acceptedRawTime).toBeGreaterThan(0);
   expect(previous.automationAudit.automaticAnalysis).toBeTruthy();
   expect(previous.automationAudit).not.toEqual(imported.automationAudit);
   await info.attach("nonempty-prior-analysis", { body: JSON.stringify({ candidateCount, candidateCounts: Object.fromEntries(Object.entries(previous.candidates).map(([key, value]) => [key, (value as any[]).length])), automatic: previous.automationAudit }), contentType: "application/json" });
@@ -118,3 +121,4 @@ test("main Cancel releases automatic analysis while real audio decode settlement
     await page.evaluate(() => (window as any).__automaticAudioCancel?.release?.());
   }
 });
+}
