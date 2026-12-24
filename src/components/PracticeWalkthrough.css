@@ -1,9 +1,9 @@
 .practice-clips { display: grid; gap: 12px; }
 .practice-clips h2 { font-size: 1.0625rem; }
 .practice-clips > div { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-.practice-clips button { display: grid; gap: 0; padding: 0; overflow: hidden; border-color: var(--line); background: var(--surface); text-align: left; }
-.practice-clips button:hover:not(:disabled) { border-color: var(--go); background: var(--surface-raised); }
-.practice-clips img { display: block; width: 100%; height: auto; }
+.practice-clips button { display: grid; grid-template-columns: 76px minmax(0, 1fr); justify-content: start; gap: 0; padding: 0; overflow: hidden; border-color: var(--line); background: var(--surface); text-align: left; }
+.practice-clips button:hover:not(:disabled) { border-color: var(--text-dim); background: var(--surface-raised); }
+.practice-clips img { display: block; width: 100%; height: 64px; object-fit: cover; }
 .practice-clips button span { display: grid; gap: 1px; padding: 9px 12px 11px; }
 .practice-clips small { color: var(--text-dim); font-weight: 400; }
 
@@ -22,5 +22,6 @@
 .board:has(.practice-walkthrough) .next-step-actions .primary { border-color: var(--line-strong); background: transparent; color: var(--text); }
 @media (max-width: 720px) {
   .practice-clips { gap: 8px; }
-  .practice-clips img { aspect-ratio: 5 / 2; object-fit: cover; }
+  .practice-clips > div { gap: 10px; }
+  .practice-clips button { grid-template-columns: 56px minmax(0, 1fr); }
 }

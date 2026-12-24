@@ -36,7 +36,7 @@
   .review-workspace.active .video-player { min-height: 0; max-height: min(26svh, 240px); }
   .review-workspace.active .player-controls { margin: 6px 0; }
   .review-workspace.active :is(.review-jump-field, .review-jump-action) { display: none; }
-  .timestamp-review-actions { position: sticky; z-index: 3; bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px)); padding: 8px 0; background: #0d100f; }
+  .timestamp-review-actions { position: sticky; z-index: 3; bottom: calc(var(--nav-height) + env(safe-area-inset-bottom, 0px)); padding: 8px 0; background: var(--bg); }
   .timestamp-review-actions button { padding-inline: 6px; font-size: .875rem; }
 }
 /* Short screens scroll normally, so the actions never cover the frame. */
