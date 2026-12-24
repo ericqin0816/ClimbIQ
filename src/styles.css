@@ -132,6 +132,21 @@ textarea { min-height: 96px; resize: vertical; }
 ::placeholder { color: var(--text-faint); opacity: 1; }
 input:not([type="file"]):disabled, select:disabled, textarea:disabled { opacity: .55; }
 input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: var(--accent); }
+/* The browser's own unticked box is a grey block on this background. */
+input[type="checkbox"] {
+  appearance: none;
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  background: transparent center / 14px 14px no-repeat;
+  cursor: pointer;
+}
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background-color: var(--accent);
+  background-image: url("./assets/tick.svg");
+}
+input[type="checkbox"]:disabled { opacity: .45; cursor: not-allowed; }
+@media (forced-colors: active) { input[type="checkbox"] { appearance: auto; } }
 label { color: var(--text-dim); font-size: .875rem; }
 label > :is(input, select, textarea) { margin-top: 6px; color: var(--text); font-size: 1rem; }
 
