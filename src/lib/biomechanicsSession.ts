@@ -10,6 +10,9 @@ import { validateWallCalibration } from "./wallCalibration";
 import { sanitizeSourceSampleTiming } from "./sourceSampleTiming";
 
 const HAND_LANDMARK_INDICES = new Set([15, 16, 17, 18, 19, 20, 21, 22]);
+/** The rest of the body a saved climb needs to be replayed. Drawn, never measured again. */
+const REPLAY_LANDMARK_INDICES = new Set([0, 11, 12, 13, 14, 23, 24, 25, 26, 27, 28]);
+const rounded = (value: number) => Math.round(value * 1e4) / 1e4;
 
 export function createDefaultBiomechanicsSession(): BiomechanicsSession {
   return {
@@ -21,7 +24,7 @@ export function createDefaultBiomechanicsSession(): BiomechanicsSession {
 /**
  * Keeps COM/chart data plus wrists and distal hand landmarks needed to
  * reproduce Hold 10 contact timing after a local session is reloaded. The
- * rest of the full pose skeleton remains omitted to keep storage bounded.
+ * joints a replay draws are kept rounded; the rest of the pose is dropped.
  */
 export function compactBiomechanicsSession(session: BiomechanicsSession): BiomechanicsSession {
   const sanitized = sanitizeBiomechanicsSession(session);
@@ -34,7 +37,10 @@ export function compactBiomechanicsSession(session: BiomechanicsSession): Biomec
       ...sanitized.result,
       frames: sanitized.result.frames.map((frame) => ({
         ...frame,
-        landmarks: frame.landmarks.filter((landmark) => HAND_LANDMARK_INDICES.has(landmark.index)),
+        landmarks: frame.landmarks.flatMap((landmark) => HAND_LANDMARK_INDICES.has(landmark.index) ? [landmark]
+          : REPLAY_LANDMARK_INDICES.has(landmark.index)
+            ? [{ index: landmark.index, x: rounded(landmark.x), y: rounded(landmark.y), z: 0, visibility: Math.round(landmark.visibility * 100) / 100 }]
+            : []),
       })),
     },
   };

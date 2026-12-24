@@ -15,6 +15,8 @@ test("reattached automatic zones need fresh evidence and deleting the athlete cl
   await page.goto("/");
   await expect(page.locator("[data-session-storage-state]")).toHaveAttribute("data-session-storage-state", "ready");
   await page.locator('input[accept="application/json,.json"]').setInputFiles({ name: "athlete-selection.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(session)) });
+  // setInputFiles ignores the disabled state that protects a real picker during an import.
+  await expect(page.getByLabel("Choose video", { exact: true })).toBeEnabled();
   await page.getByLabel("Choose video", { exact: true }).setInputFiles(path.resolve("public/samples/climbiq-practice-a.mp4"));
   await page.getByRole("button", { name: "Attach to this attempt", exact: true }).click();
   await expect(page.locator(".video-meta-line")).toContainText("Ready");

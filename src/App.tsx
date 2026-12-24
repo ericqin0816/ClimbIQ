@@ -15,6 +15,7 @@ import { exportTextFile, exportResultMessage } from "./lib/exportFile";
 import { MobileWorkflow, NextStepCard } from "./components/MobileWorkflow";
 import { StartBodyRegionEditor } from "./components/StartBodyRegionEditor";
 import RecordingGuide from "./components/RecordingGuide";
+import HeroWall from "./components/replay/HeroWall";
 import SavedAttemptsPanel from "./components/SavedAttemptsPanel";
 import AnalysisActivity, { AnalysisWall, TrackingProgress } from "./components/AnalysisActivity";
 import LanePicker from "./components/LanePicker";
@@ -121,6 +122,7 @@ const ZONES: Array<{ id: ZoneId; label: string; tone: string }> = [
 
 const APP_VERSION = APP_BUILD.appVersion;
 const NATIVE_APP = Capacitor.isNativePlatform();
+const ClimbReplay = lazy(() => import("./components/replay/ClimbReplay"));
 const AttemptComparisonPanel = lazy(() => import("./components/AttemptComparisonPanel"));
 const CoachingReviewPanel = lazy(() => import("./components/CoachingReviewPanel"));
 const FinishReviewPanel = lazy(() => import("./components/FinishReviewPanel"));
@@ -3770,6 +3772,11 @@ function App() {
   const tracking = autoAnalysisRunning && calculatedClimbTime !== null && finishResult?.detected === true &&
     Math.abs((finishResult.rawTime ?? Number.NaN) - acceptedFinish.rawTime!) < 0.002;
 
+  const canReplay = !autoAnalysisRunning && Boolean(effectiveBiomechanicsResult && biomechanics.calibration);
+  const openLineage = resolveAttemptLineageId(openSnapshot);
+  const replayRivals = useMemo(() => savedSessions.filter(session =>
+    session.biomechanics?.result && resolveAttemptLineageId(session) !== openLineage), [savedSessions, openLineage]);
+
   const timingConcern = laneConcern === OWN_TIMES_DISAGREE ? laneConcern : laneConcern && !isUserMarker(acceptedStart) && !isUserMarker(acceptedFinish) ? laneConcern : null;
 
   return (
@@ -3787,6 +3794,7 @@ function App() {
         </a>
         <nav className="site-nav" aria-label="Primary navigation">
           <a href="#upload">Timer</a>
+          {canReplay && <a href="#replay">Replay</a>}
           {hasSelectedVideo && <a href="#center-of-mass">Body movement</a>}
           <a href="#saved-attempts">Saved climbs{savedSessions.length > 0 ? ` (${savedSessions.length})` : ""}</a>
         </nav>
@@ -3794,7 +3802,7 @@ function App() {
       </header>
 
       <section id="upload" className={`board${hasSelectedVideo ? " has-video" : hasOpenAttempt ? " is-saved-only" : " is-empty"}${visibleTimestampReview ? " is-reviewing" : ""}`} aria-label="Climb timer">
-        {hasOpenAttempt && <h1 className="visually-hidden">ClimbIQ analysis</h1>}
+        {hasOpenAttempt ? <h1 className="visually-hidden">ClimbIQ analysis</h1> : <HeroWall />}
         {(videoPreparationPending || pendingVideoAttachment || videoLoadError) && <div className="board-notice">
           {videoPreparationPending && <div className="video-selection-status" role="status">
             <p>Opening the video…{hasOpenAttempt ? " Your current climb is still here." : ""}</p>
@@ -3828,8 +3836,8 @@ function App() {
               <p className="timing-precision-note">{finishPrecisionNote(acceptedFinish)}</p>
             </div>}
           </section> : <div className="run-summary">
-            <TimerDigits value="0.000" tone="idle" />
-            <h1>Film the climb. Get the time.</h1>
+            <h1><span>Film the climb.</span> <span>Get the time.</span></h1>
+            <p>Your time, your splits and a replay of every move, from one phone video.</p>
           </div>}
         </div>
 
@@ -3961,7 +3969,7 @@ function App() {
           )}
         </div>
 
-        <div className="board-wall">
+        {hasOpenAttempt && <div className="board-wall">
           {autoAnalysisRunning && !tracking ? <AnalysisWall status={autoAnalysisStatus} />
             : <WallReadout canShow={hasLoadedVideo && !videoAnalysisRunning}
               onShow={rawTime => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); }}
@@ -3978,7 +3986,7 @@ function App() {
                 { id: "move", label: "First move", climbTime: acceptedReactionTime, rawTime: acceptedMovementRawTime },
                 { id: "start", label: "Start", climbTime: startSignalRaw === null ? null : 0, rawTime: startSignalRaw },
               ]} />}
-        </div>
+        </div>}
 
         <div className="board-next">
           {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && (!laneChoice || videoAnalysisRunning) && <NextStepCard
@@ -4044,6 +4052,12 @@ function App() {
           {!hasOpenAttempt && <RecordingGuide />}
         </div>
       </section>
+
+      {canReplay && <Suspense fallback={null}>
+        <ClimbReplay key={effectiveBiomechanicsResult!.createdAt} result={effectiveBiomechanicsResult!} calibration={biomechanics.calibration}
+          total={calculatedClimbTime} rivals={replayRivals}
+          onShowInVideo={hasLoadedVideo && !videoAnalysisRunning ? rawTime => { jumpTo(rawTime); document.getElementById("video-review")?.scrollIntoView({ block: "nearest" }); } : undefined} />
+      </Suspense>}
 
       <div className="sheet">
         {hasOpenAttempt && (
@@ -4117,14 +4131,16 @@ function App() {
             <>
               <div className={hold10Contact?.detected ? "hold-contact-summary detected" : "hold-contact-summary"}>
                 <div>
-                  <strong>Hold 10 hand contact</strong>
+                  <strong>When you reached Hold 10</strong>
                   <span>
                     {acceptedHold10.climbTime !== null
                       ? `Accepted at ${acceptedHold10.climbTime.toFixed(3)}s after start · ${acceptedHold10.source} · ${acceptedHold10.confidence} confidence`
+                      : activeHold10SecondPass && startSignalRaw !== null
+                        ? `About ${(activeHold10SecondPass.evidence.candidateRawTime - startSignalRaw).toFixed(1)} s after the start. Check the frames below, then confirm it.`
                       : hold10Contact?.detected && hold10Contact.climbTime !== undefined
-                        ? `${hold10Contact.climbTime.toFixed(3)}s after start · ${hold10Contact.hand} hand · ${hold10Contact.distanceMeters?.toFixed(2)} m from the projected hold center${hold10Contact.evidence?.contactScore === undefined ? "" : ` · ${hold10Contact.evidence.contactScore.toFixed(0)}/100 evidence`}`
+                        ? `About ${hold10Contact.climbTime.toFixed(1)} s after the start, with the ${hold10Contact.hand} hand. Check the frame, then confirm it.`
                         : hold10HeightEstimate?.detected && hold10HeightEstimate.climbTime !== undefined
-                          ? `Review estimate at ${hold10HeightEstimate.climbTime.toFixed(3)}s after start · ${hold10HeightEstimate.hand} hand crossed Hold 10 height`
+                          ? `The ${hold10HeightEstimate.hand} hand passed this height about ${hold10HeightEstimate.climbTime.toFixed(1)} s after the start.`
                           : hold10HeightEstimate?.reason ?? hold10Contact?.reason ?? (hold10Target.source === "standard-template"
                             ? "Hold 10 timing is paused until the visible route aligns or you mark a manual Hold 10 zone."
                             : "Run center-of-mass analysis to check hand contact with Hold 10.")}

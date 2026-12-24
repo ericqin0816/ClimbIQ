@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { holdOutline, holdTurn } from "../lib/holdOutline";
 import { SPEED_ROUTE_BOLTS } from "../lib/speedRouteBoltGrid";
 import "./WallReadout.css";
 
@@ -27,6 +28,8 @@ export interface WallReadoutProps {
 
 const WALL_WIDTH = 60;
 const WALL_HEIGHT = 300;
+/** Twenty units to the metre, drawn a little large so the holds read at this size. */
+const HOLD_PATH = `M${holdOutline().map(([x, y]) => `${(x * 26).toFixed(1)} ${(-y * 26).toFixed(1)}`).join("L")}Z`;
 const hold10Height = SPEED_ROUTE_BOLTS[9].wall.yMeters / 15;
 
 /** The 15 m lane drawn to scale, bottom to top, with each time at its height. */
@@ -48,8 +51,8 @@ export default function WallReadout({ stations, phases, progress, canShow, onSho
         const x = hold.wall.xMeters / 3 * WALL_WIDTH;
         const passed = WALL_HEIGHT - y <= lit && reached > 0;
         return <path key={hold.id} className={`wall-hold${passed ? " is-lit" : ""}${hold.id === 10 ? " is-ten" : ""}`}
-          d="M-5-4-1.2-1.8 3.4-4.6 1.9-.6 4.8 3.6.6 1.9-3.8 4.8-1.8.8Z"
-          transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${hold.id * 47 % 90}) scale(${hold.id === 10 ? 1.25 : .95})`} />;
+          d={HOLD_PATH}
+          transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${-holdTurn(hold.id)})`} />;
       })}
     </svg>
     {children ?? <ol className="wall-stations">

@@ -87,6 +87,7 @@ test("keyboard region rejects incomplete/bounded/empty input and valid Apply cle
   session.timestamps.find(marker => marker.id === "hold10")!.acceptanceMode = "frame-review";
   await ready(page);
   await page.locator('input[accept="application/json,.json"]').setInputFiles({ name: "keyboard-region.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(session)) });
+  await expect(page.getByLabel("Choose video", { exact: true })).toBeEnabled();
   await page.getByLabel("Choose video", { exact: true }).setInputFiles(path.resolve("public/samples/climbiq-practice-a.mp4"));
   await page.getByRole("button", { name: "Attach to this attempt", exact: true }).click();
   await expect(page.locator(".video-meta-line")).toContainText("Ready");
