@@ -3,6 +3,21 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Find the start in gyms without a lane light — 2026-12-23 (0.33.0)
+
+- When there is no lane light, listen for the start beeps or start horn and check
+  that a climber leaves the ground right after it. On clips from other gyms the
+  app used to suggest a wrong moment after about half a minute; it now accepts
+  the start in seconds. If either part is missing it says so and falls back to
+  the older search for you to review.
+- Of 13 outside clips with one labelled start, it timed 4, each within 0.05 s. The
+  other 9 were declined. Only two beep pitches and one horn are recognised.
+  Labels were read from frames and sound by an AI agent, not by timing equipment.
+- The finish is not automatic there. Set it by hand on the pad frame.
+- With a still camera and one climber, a full analysis after that can also track
+  the body and replay the climb, as long as the holds are clear enough to measure
+  the wall. This worked on one of the two such clips tried.
+
 ## Replay your climb on a drawn wall — 2026-12-23 (0.32.0)
 
 - Replay a tracked climb on a drawn speed wall. Play it at full, half or quarter
