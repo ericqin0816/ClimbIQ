@@ -56,9 +56,9 @@ describe("compact biomechanics session", () => {
     });
     expect(compact.result?.frames.flatMap((frame) => frame.landmarks).map((point) => point.index))
       .toEqual([
-        15, 16, 17, 18, 19, 20, 21, 22,
-        15, 16, 17, 18, 19, 20, 21, 22,
-        15, 16, 17, 18, 19, 20, 21, 22,
+        11, 15, 16, 17, 18, 19, 20, 21, 22,
+        11, 15, 16, 17, 18, 19, 20, 21, 22,
+        11, 15, 16, 17, 18, 19, 20, 21, 22,
       ]);
 
     const restored = sanitizeBiomechanicsSession(JSON.parse(JSON.stringify(compact)));
