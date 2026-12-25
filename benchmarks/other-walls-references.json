@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "labelledBefore": "Labels and the held-out choice were written before the climb estimate engine existed.",
-  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths. Clips in public-holdout were downloaded after both the start engine and the clock reader were finished, and were labelled after one run of each: starts were accepted as labels only where frames show the launch, and clocks were read from frames by eye.",
+  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths. Clips in public-holdout were downloaded after both the start engine and the clock reader were finished, and were labelled after one run of each: starts were accepted as labels only where frames show the launch, and clocks were read from frames by eye. Clips in public-more were split into learning and held-out by channel before anyone looked at them; those listed here were labelled before the second generation of the clock reader read them, and copies of clips used for learning or tuning were left out. They test the clock reader only.",
   "ownWall": "The owner's eight clips use benchmarks/labeled-climbs.json for totals and the lane clock for start and finish. 12.24, 12.42, 12.96, IMG_8903, IMG_9075 and IMG_9076 were used for tuning; IMG_9077 and IMG_9199 were held out.",
   "clips": [
     {
@@ -1325,6 +1325,437 @@
       "notes": "Edited event film.",
       "source": "https://www.youtube.com/watch?v=tUAT5dMsmFc",
       "sha256": "0a26e103c329fd6832e1e0399aed925b224ce5b317c29656c01f61ca1177b1d2"
+    },
+    {
+      "file": "practical-videos/public-more/-4BwBvxdI6w.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 46.9,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "5.208"
+      ],
+      "source": "https://www.youtube.com/watch?v=-4BwBvxdI6w",
+      "sha256": "bf9bb7a9a0f86f809438f43218e3b846efe5200f13db115ada50913e932f65dd"
+    },
+    {
+      "file": "practical-videos/public-more/86Sn0pdUnP4.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 20.6,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "13.25"
+      ],
+      "source": "https://www.youtube.com/watch?v=86Sn0pdUnP4",
+      "sha256": "2dd9e072c348e5fd0fb658b27b24e02256994d598f69df7528ef4b881b070c54"
+    },
+    {
+      "file": "practical-videos/public-more/SqmindwnT6c.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 25,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "Same hall as 86Sn0pdUnP4.",
+      "clocks": [
+        "10.11"
+      ],
+      "source": "https://www.youtube.com/watch?v=SqmindwnT6c",
+      "sha256": "ef26ad55bac2f91edc43f0f7995b154652c853b3f1e8610dc6e841d685b35041"
+    },
+    {
+      "file": "practical-videos/public-more/9p_5-tGjGQw.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 17.5,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "Four small clocks; two never stop.",
+      "clocks": [
+        "6.44",
+        "6.95"
+      ],
+      "source": "https://www.youtube.com/watch?v=9p_5-tGjGQw",
+      "sha256": "6a967e403730ff35b626ae9fd7fcf2d3942d7128f0de2950047f2f3caf7311c3"
+    },
+    {
+      "file": "practical-videos/public-more/RrtwrFe3YE4.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 22.6,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "8.75"
+      ],
+      "source": "https://www.youtube.com/watch?v=RrtwrFe3YE4",
+      "sha256": "de0fe2feb17ac590efd54ad77e5d78b77e573a1e6d7364d1df0f14099c200dc9"
+    },
+    {
+      "file": "practical-videos/public-more/bswietXdfXw.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "320 by 240 pixels; light red digits on a yellow case.",
+      "clocks": [
+        "10.20",
+        "9.06"
+      ],
+      "source": "https://www.youtube.com/watch?v=bswietXdfXw",
+      "sha256": "2944706cd2158900825c37abd5f937d4ddc6b3e93f0efd81e2798edb76b89cdc"
+    },
+    {
+      "file": "practical-videos/public-more/c4ZzB7nlDuY.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 2.5,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "4.923",
+        "5.405"
+      ],
+      "source": "https://www.youtube.com/watch?v=c4ZzB7nlDuY",
+      "sha256": "ab02558d497053ca34a20a0b634bcda6c5289e270d8ffbfffe89d84549a57176"
+    },
+    {
+      "file": "practical-videos/public-more/o-Lvus2FdEA.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 6.5,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "The broadcast graphic shows the same times.",
+      "clocks": [
+        "4.586",
+        "7.805"
+      ],
+      "source": "https://www.youtube.com/watch?v=o-Lvus2FdEA",
+      "sha256": "dbb91c0ccb4b556a94b5005a66dbc198ff5baf20bc83c500175875f92ff0d5be"
+    },
+    {
+      "file": "practical-videos/public-more/w8ExMKPyFC4.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 44.7,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "The other clock runs on out of view.",
+      "clocks": [
+        "5.542"
+      ],
+      "source": "https://www.youtube.com/watch?v=w8ExMKPyFC4",
+      "sha256": "4dcf66382aa359a28f287ae081c21f421224aa8c3b71ad18981705fc1c530103"
+    },
+    {
+      "file": "practical-videos/public-more/Vl4cPFn8AEY.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 21.5,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "Read from the broadcast graphic, which copies the clocks.",
+      "clocks": [
+        "5.48",
+        "5.74"
+      ],
+      "source": "https://www.youtube.com/watch?v=Vl4cPFn8AEY",
+      "sha256": "ba9938953bf91121f89cd4e19a64bbfac7bf5b3a5c1a03d0f9b00850c4b6112d"
+    },
+    {
+      "file": "practical-videos/public-more/xWBOaTzvTn4.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 69.6,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "6.79",
+        "6.67"
+      ],
+      "source": "https://www.youtube.com/watch?v=xWBOaTzvTn4",
+      "sha256": "271ce3df7bcd7a88006a17dd5e50b24bdfccd94bf6df7f14b3ad64cb1cfe19b2"
+    },
+    {
+      "file": "practical-videos/public-more/x16Mg_NBoLE.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 30.65,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "6.934",
+        "7.838"
+      ],
+      "source": "https://www.youtube.com/watch?v=x16Mg_NBoLE",
+      "sha256": "9006abdb6c03e9bdf635c859bc9404ee345074ee9b1c2eea460796088e2f70a3"
+    },
+    {
+      "file": "practical-videos/public-more/E1LZzlVzV14.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 62.4,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "6.330"
+      ],
+      "source": "https://www.youtube.com/watch?v=E1LZzlVzV14",
+      "sha256": "f3b3de6287ab287c2ba32ca6e6184d209dcf9bd5b7e6ec07568a7ca6332a500c"
+    },
+    {
+      "file": "practical-videos/public-more/hlS7_ZmEc-U.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 15.9,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "A rope hangs over the last digit of 6.669.",
+      "clocks": [
+        "6.378",
+        "6.669"
+      ],
+      "source": "https://www.youtube.com/watch?v=hlS7_ZmEc-U",
+      "sha256": "f9eb4eebb41cf27edebd67f226726871920ce96b9939fbfb15856a48db745c88"
+    },
+    {
+      "file": "practical-videos/public-more/yCXBrRCpOGE.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 23.7,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "Broadcast graphic in ordinary digits.",
+      "clocks": [
+        "6.964",
+        "7.955"
+      ],
+      "source": "https://www.youtube.com/watch?v=yCXBrRCpOGE",
+      "sha256": "4db9fb7cbd98bad5716fe8b462d40e7004a9f324944b9dd41d8bd7eabb7727a7"
+    },
+    {
+      "file": "practical-videos/public-more/kMphjPpafAg.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": 70,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "start: worked out from the running clock in view, for the clock search only; clocks: read by eye from frames in which they stand still",
+      "notes": "Broadcast graphic and dot-matrix boards.",
+      "clocks": [
+        "6.37",
+        "7.74"
+      ],
+      "source": "https://www.youtube.com/watch?v=kMphjPpafAg",
+      "sha256": "ea3b6769065b4ca9401b7d96a0f07ed4612d8706aa9792733e7c89d99a6d993c"
+    },
+    {
+      "file": "practical-videos/public-more/lyco2-V6MiM.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "Broadcast graphic that writes 08\"958.",
+      "clocks": [
+        "8.958",
+        "10.401"
+      ],
+      "source": "https://www.youtube.com/watch?v=lyco2-V6MiM",
+      "sha256": "33dfeb995ab600ae620e7efdab86662a72579515bc86407d6b62b88ca17af937"
+    },
+    {
+      "file": "practical-videos/public-more/g84bGA5oEUA.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "The uploader's own timer in the corner.",
+      "clocks": [
+        "6.658"
+      ],
+      "source": "https://www.youtube.com/watch?v=g84bGA5oEUA",
+      "sha256": "511ceeec1d1b61cd2aded531b98a8df91c41ceccc234468191395ef2c41cb4c8"
+    },
+    {
+      "file": "practical-videos/public-more/jxABeaqQ1z0.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "5.064",
+        "5.045"
+      ],
+      "source": "https://www.youtube.com/watch?v=jxABeaqQ1z0",
+      "sha256": "709176fffa1910103e65364a875f83ea4a2f12d181bfd65d70b977ee982a47d8"
+    },
+    {
+      "file": "practical-videos/public-more/ctFYgYJZpR0.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "Small dot-matrix boards.",
+      "clocks": [
+        "6.79",
+        "6.74"
+      ],
+      "source": "https://www.youtube.com/watch?v=ctFYgYJZpR0",
+      "sha256": "aefd4cbf3f438eff36489e4c0bba53e601adac2802160f44e69177ae279a879d"
+    },
+    {
+      "file": "practical-videos/public-more/pWDHK00P_oY.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "Yellow panel without lamps.",
+      "clocks": [
+        "7.01"
+      ],
+      "source": "https://www.youtube.com/watch?v=pWDHK00P_oY",
+      "sha256": "4a3aa4e333a0388ba5c63a09e3ef40ba9aa057b077cbdee69c9cd8f396cbf5a8"
+    },
+    {
+      "file": "practical-videos/public-more/ewIgKfJnmh0.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "14.41",
+        "12.58"
+      ],
+      "source": "https://www.youtube.com/watch?v=ewIgKfJnmh0",
+      "sha256": "49449f84368a17222a51a742f8c08f0b78da43ea74d77ece02575d29b28100da"
+    },
+    {
+      "file": "practical-videos/public-more/y2QLROiPvWs.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "clocks": [
+        "5.578",
+        "7.346"
+      ],
+      "source": "https://www.youtube.com/watch?v=y2QLROiPvWs",
+      "sha256": "fc0e8328453424d8d9104976feeac056e1c89069e57365f6652840f3d6611709"
+    },
+    {
+      "file": "practical-videos/public-more/Nk0busM2AAA.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "Dot-matrix boards with a start number in front.",
+      "clocks": [
+        "8.511",
+        "8.331"
+      ],
+      "source": "https://www.youtube.com/watch?v=Nk0busM2AAA",
+      "sha256": "43567db6ed27eedda1802a96f542a1d67bf64199302f25b1e385331b5c97ca5d"
+    },
+    {
+      "file": "practical-videos/public-more/z3ak4WhFGYc.mp4",
+      "set": "held-out",
+      "camera": "unknown",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.4,
+      "how": "no start labelled; clocks: read by eye from frames in which they stand still",
+      "notes": "400 by 300 pixels; hardly readable by eye.",
+      "clocks": [
+        "6.18"
+      ],
+      "source": "https://www.youtube.com/watch?v=z3ak4WhFGYc",
+      "sha256": "9f56e5bc03fb15b99483c95b63628ae4f6cccb2c5137339da04b7bc6ca57f245"
     }
   ]
 }
