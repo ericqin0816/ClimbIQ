@@ -1,3 +1,4 @@
+import { convolve, type Layer, type Tensor } from "./convolve";
 import { STRIP_HEIGHT } from "./cropClock";
 import { READERS, type ReaderLayer } from "./readerWeights";
 
@@ -22,7 +23,6 @@ const PADDING = 8;
 /** The first network drops a strip when no column looks at least this much like a character. */
 const SOMETHING = 0.5;
 
-interface Layer { inputs: number; outputs: number; kernel: [number, number]; pad: [number, number]; pool?: [number, number]; relu: boolean; weights: Float32Array; bias: Float32Array }
 let networks: Layer[][] | undefined;
 
 function unpack(network: ReaderLayer[]): Layer[] {
@@ -31,43 +31,6 @@ function unpack(network: ReaderLayer[]): Layer[] {
     const weights = Float32Array.from(packed, (value, at) => (value - 128) * scales[Math.floor(at / size)]);
     return { inputs, outputs, kernel, pad, pool, relu, weights, bias: Float32Array.from(bias) } as Layer;
   });
-}
-
-interface Tensor { channels: number; height: number; width: number; data: Float32Array }
-
-/** Empty rows and columns around every channel, so that the loops below never leave the picture. */
-function widen({ channels, height, width, data }: Tensor, [ph, pw]: [number, number]): Tensor {
-  if (!ph && !pw) return { channels, height, width, data };
-  const rows = height + 2 * ph, columns = width + 2 * pw, out = new Float32Array(channels * rows * columns);
-  for (let channel = 0; channel < channels; channel++) for (let row = 0; row < height; row++) {
-    const from = (channel * height + row) * width;
-    out.set(data.subarray(from, from + width), (channel * rows + row + ph) * columns + pw);
-  }
-  return { channels, height: rows, width: columns, data: out };
-}
-
-function convolve(tensor: Tensor, { outputs, kernel: [kh, kw], pad, weights, bias, relu }: Layer): Tensor {
-  const { channels, height, width, data } = widen(tensor, pad), rows = height - kh + 1, columns = width - kw + 1, out = new Float32Array(outputs * rows * columns);
-  const size = kh * kw;
-  for (let output = 0; output < outputs; output++) for (let row = 0; row < rows; row++) {
-    const to = (output * rows + row) * columns;
-    out.fill(bias[output], to, to + columns);
-    for (let input = 0; input < channels; input++) {
-      const at = (output * channels + input) * size, from = (input * height + row) * width;
-      if (kh === 3 && kw === 3) {
-        // The nine products of a 3 by 3 kernel in one go, which is much faster than one at a time.
-        const a = weights[at], b = weights[at + 1], c = weights[at + 2], d = weights[at + 3], e = weights[at + 4], f = weights[at + 5], g = weights[at + 6], h = weights[at + 7], i = weights[at + 8];
-        for (let column = 0, one = from, two = from + width, three = two + width; column < columns; column++, one++, two++, three++) {
-          out[to + column] += a * data[one] + b * data[one + 1] + c * data[one + 2] + d * data[two] + e * data[two + 1] + f * data[two + 2] + g * data[three] + h * data[three + 1] + i * data[three + 2];
-        }
-      } else for (let ky = 0; ky < kh; ky++) for (let kx = 0; kx < kw; kx++) {
-        const weight = weights[at + ky * kw + kx], start = from + ky * width + kx;
-        for (let column = 0; column < columns; column++) out[to + column] += weight * data[start + column];
-      }
-    }
-    if (relu) for (let at = to; at < to + columns; at++) if (out[at] < 0) out[at] = 0;
-  }
-  return { channels: outputs, height: rows, width: columns, data: out };
 }
 
 function pool({ channels, height, width, data }: Tensor, [ph, pw]: [number, number]): Tensor {
