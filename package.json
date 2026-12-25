@@ -43,8 +43,10 @@
     "fixtures:generate": "node scripts/generate-practice-videos.mjs",
     "study:evaluate": "node scripts/evaluate-validation-study.mjs",
     "test:lane-choice": "node e2e/lane-choice.mjs",
+    "test:wall-clock": "node e2e/wall-clock.mjs",
     "test:lane-clock-decode": "node e2e/lane-clock-decode.mjs",
-    "benchmark:lane-clock": "node scripts/lane-clock-benchmark.mjs"
+    "benchmark:lane-clock": "node scripts/lane-clock-benchmark.mjs",
+    "benchmark:wall-clock": "node scripts/wall-clock-benchmark.mjs"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.112",
