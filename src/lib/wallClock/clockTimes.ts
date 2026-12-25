@@ -33,10 +33,10 @@ const SHORTEST = 4, LONGEST = 60;
 /** The start and the frame times may each be a little off. */
 export const EARLY = 0.4;
 
-/** Seconds on a clock: 6.36, 06:63, 0:05.76, 00:07.741, or the same without its dots. Null when it is not a stopped time. */
+/** Seconds on a clock: 6.36, 06:63, 0:05.76, 00:07.741, or the same without some of its dots. Null when it is not a stopped time. */
 export function clockSeconds(text: string): { seconds: number; decimals: number } | null {
   const cleaned = text.replace(/^[.:]+|[.:]+$/g, "");
-  const marked = /^(?:0{1,2}[.:])?(\d{1,2})[.:](\d{2,3})$/.exec(cleaned);
+  const marked = /^(?:0{1,2}[.:]?)?(\d{1,2})[.:](\d{2,3})$/.exec(cleaned);
   let whole: string, part: string;
   if (marked) [, whole, part] = marked;
   else {
