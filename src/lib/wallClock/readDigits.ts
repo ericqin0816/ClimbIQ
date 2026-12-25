@@ -20,7 +20,7 @@ const CHARACTERS = "0123456789.:";
 /** Empty columns after the strip, as in training. */
 const PADDING = 8;
 /** The first network drops a strip when no column looks at least this much like a character. */
-const SOMETHING = 0.3;
+const SOMETHING = 0.5;
 
 interface Layer { inputs: number; outputs: number; kernel: [number, number]; pad: [number, number]; pool?: [number, number]; relu: boolean; weights: Float32Array; bias: Float32Array }
 let networks: Layer[][] | undefined;
