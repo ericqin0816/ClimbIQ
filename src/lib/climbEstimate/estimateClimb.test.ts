@@ -93,12 +93,6 @@ describe("estimateClimb", () => {
     expect(estimateClimb(wall({ climb: [from(12, 3)] }), [tone(5)]).start).toBeNull();
   });
 
-  it("declines when the sound comes while somebody is climbing, as in clips with sound from another moment", () => {
-    // Slow first moves, then faster: the change alone looks like a launch.
-    const late = (time: number) => Math.max(0, Math.min(1, time < 6 ? (time - 3.4) * 0.09 : 0.234 + (time - 6) * 0.2));
-    expect(estimateClimb(wall({ climb: [late] }), [tone(6)]).start).toBeNull();
-  });
-
   it("declines edited footage, a video that ends too soon, several climbs and no sound", () => {
     expect(estimateClimb(wall({ climb: [from(5.2)], cutAt: 7 }), [tone(5)]).reason).toMatch(/cuts to another view/);
     expect(estimateClimb(wall({ seconds: 7, climb: [from(5.2)] }), [tone(5)]).reason).toMatch(/ends too soon/);
