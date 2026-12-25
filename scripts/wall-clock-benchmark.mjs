@@ -8,6 +8,7 @@
  *
  *   node scripts/wall-clock-benchmark.mjs             every clip with a labelled start or clock
  *   node scripts/wall-clock-benchmark.mjs p02 R_v7    names containing any of these
+ *   node scripts/wall-clock-benchmark.mjs --clips=my.json    clips listed in another file of the same shape
  */
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
@@ -46,7 +47,8 @@ async function readClip({ file: path, set, start, clocks = [] }) {
 
 async function main() {
   const args = process.argv.slice(2), names = args.filter(arg => !arg.startsWith("--"));
-  const { clips } = JSON.parse(await readFile(join(ROOT, "benchmarks/other-walls-references.json"), "utf8"));
+  const list = args.find(arg => arg.startsWith("--clips="))?.slice(8) ?? join(ROOT, "benchmarks/other-walls-references.json");
+  const { clips } = JSON.parse(await readFile(list, "utf8"));
   const chosen = clips.filter(({ file, start, clocks }) => names.length ? names.some(name => file.includes(name)) : clocks || start !== null);
   const idle = Array.from({ length: Math.min(PARALLEL, chosen.length) }, () => new Worker(fileURLToPath(import.meta.url))), workers = [...idle];
   const rows = await pool(chosen, PARALLEL, clip => new Promise((done, fail) => {
