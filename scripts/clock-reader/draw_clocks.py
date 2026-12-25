@@ -175,9 +175,11 @@ def sample():
         image = image + glow * (colour * .7 + 60) * uni(.2, 1.6)
     if rnd() < .25: image = image * uni(.4, .8) + uni(60, 150)  # haze
     image = Image.fromarray(np.clip(image, 0, 255).astype(np.uint8))
-    if rnd() < .2:  # a rope in front
-        a = uni(0, wide)
-        ImageDraw.Draw(image).line([a, 0, a + uni(-40, 40), tall], fill=tuple(int(v) for v in np.random.uniform(20, 230, 3)), width=random.randint(2, 7))
+    if rnd() < .35:  # the rope or strap of the belay device, which hangs in front of many clocks
+        strand = np.array([uni(150, 240), uni(130, 210), uni(10, 90)]) if rnd() < .5 else np.random.uniform(15, 235, 3)
+        for _ in range(1 if rnd() < .75 else 2):
+            a = uni(0, wide)
+            ImageDraw.Draw(image).line([a, 0, a + uni(-25, 25), tall], fill=tuple(int(v) for v in strand), width=random.randint(2, 11))
     off_by = lambda: random.gauss(0, .05 * h)
     corners = [off_by(), off_by(), off_by(), tall + off_by(), wide + off_by(), tall + off_by(), wide + off_by(), off_by()]
     image, lit = [picture.transform((wide, tall), Image.QUAD, corners, Image.BILINEAR) for picture in (image, lit)]
