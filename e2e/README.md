@@ -103,6 +103,7 @@ that is not rebuilt while they run.
 | `npm run test:cancellation` | cancelling at every stage, earlier results restored, video replaced mid-run |
 | `npm run test:finish-review` | automatic and manual pad review, rescans, saving, another climber's lane |
 | `npm run test:analysis-transaction` | a rerun replaces everything together or nothing, and keeps the user's own times |
+| `npm run test:wall-clock` | a drawn wall clock is offered, confirmed or turned down (needs no private clip) |
 | `npm run benchmark:timing-scope` | timing-only and full agree exactly; timing-only skips tracking work |
 
 - `--only=name,name` runs some phases. An unknown name lists them all.
