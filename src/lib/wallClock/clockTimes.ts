@@ -72,11 +72,15 @@ const LEAST_FRAMES = 2, LEAST_CHANCE = 0.9, LEAST_SECONDS = 0.45;
 /** A dot, a colon or a zero in front: a clock writes 6.36 or 0636, a logo or a phone number seldom does. */
 const CLOCKLIKE = /[.:]|^0/;
 
+/** Nobody wants to look through more. */
+const MOST_OFFERS = 3;
+
 interface Candidate { seconds: number; decimals: number; digits: string; score: number; clocklike: boolean; clear: Map<number, ClockReading> }
 
 /**
- * Every time at which a clock was seen standing still, likeliest first. With the
- * start of the climb known, a clock counts only once that much time has passed.
+ * The times at which a clock was seen standing still, likeliest first. With the
+ * start of the climb known, a clock counts only once that much time has passed,
+ * and digits that were already there before are a logo or somebody else's time.
  */
 export function stoppedClocks(readings: ClockReading[], start = -Infinity): StoppedClock[] {
   const candidates = new Map<string, Candidate>();
@@ -85,12 +89,13 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
     if (!value) continue;
     const before = candidates.get(key!), clocklike = CLOCKLIKE.test(text);
     if (before) { before.clocklike ||= clocklike; continue; }
-    const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>();
+    const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>(), tooEarly = new Set<number>();
     for (const reading of readings) {
-      if (reading.time < start + value.seconds - EARLY) continue;
       const chance = spellings(digits, value.decimals).reduce((sum, spelling) => sum + reading.chance(spelling), 0);
+      if (reading.time < start + value.seconds - EARLY) { if (chance >= CLEAR) tooEarly.add(reading.time); continue; }
       if (chance > (best.get(reading.time)?.chance ?? 0)) best.set(reading.time, { reading, chance });
     }
+    if (tooEarly.size >= LEAST_FRAMES) best.clear();
     candidates.set(key!, { ...value, digits, clocklike, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
       clear: new Map([...best].filter(([, { chance }]) => chance >= CLEAR).map(([time, { reading }]) => [time, reading])) });
   }
@@ -110,9 +115,8 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
     if (found.some(other => shifted(other.digits, candidate.digits) || (alike(other.digits, candidate.digits) && !apart(other, candidate)))) continue;
     found.push(candidate);
   }
-  // Bare digits count once this video has shown that it holds a clock.
-  if (!found.some(({ clocklike }) => clocklike)) return [];
-  return found.map(({ seconds, decimals, digits, clear }) => {
+  found.sort((a, b) => Number(b.clocklike) - Number(a.clocklike));
+  return found.slice(0, MOST_OFFERS).map(({ seconds, decimals, digits, clear }) => {
     const clearest = [...clear.values()].reduce((best, reading) => reading.chance(digits) * reading.height > best.chance(digits) * best.height ? reading : best);
     return { seconds, decimals, readings: clear.size, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
   });

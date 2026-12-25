@@ -50,10 +50,19 @@ describe("stoppedClocks", () => {
     expect(stoppedClocks([...seen("7.74", [15, 16, 17, 18]), ...seen("7.41", [19, 20, 21])]).map(({ seconds }) => seconds)).toEqual([7.74]);
   });
 
-  it("believes digits that never show a dot only next to a clock that does", () => {
-    const bare = seen("1862", [12, 13, 14, 15], 0.9, 0.2);
-    expect(stoppedClocks(bare)).toEqual([]);
-    expect(stoppedClocks([...bare, ...seen("6.36", [12, 13, 14, 15, 16], 0.9, 0.8)]).map(({ seconds }) => seconds)).toEqual([6.36, 18.62]);
+  it("puts a clock with a dot before digits without one", () => {
+    const bare = seen("1862", [12, 13, 14, 15, 16], 0.9, 0.2);
+    expect(stoppedClocks([...bare, ...seen("6.36", [12, 13, 14, 15], 0.9, 0.8)]).map(({ seconds }) => seconds)).toEqual([6.36, 18.62]);
+  });
+
+  it("leaves out digits that were there before that much time had passed", () => {
+    expect(stoppedClocks(seen("5.74", [11, 12, 13, 16, 17, 18]), 10)).toEqual([]);
+    expect(stoppedClocks(seen("5.74", [16, 17, 18]), 10)).toHaveLength(1);
+  });
+
+  it("offers three times at most", () => {
+    const many = ["5.11", "6.22", "7.33", "8.44", "9.55"].flatMap((text, at) => seen(text, [12, 13, 14], 0.9, at / 5));
+    expect(stoppedClocks(many)).toHaveLength(3);
   });
 
   it("does not believe a time that cannot have passed yet", () => {

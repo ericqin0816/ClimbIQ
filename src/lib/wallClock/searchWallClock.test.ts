@@ -36,6 +36,6 @@ describe("searchWallClock", () => {
     const wall: Picture = { width: 640, height: 360, rgb: new Uint8Array(640 * 360 * 3).fill(140) };
     const { clocks, frames } = await searchWallClock(async function* (times) { for (const time of times) yield { time, ...wall }; }, { start: 3, end: 60 });
     expect(clocks).toEqual([]);
-    expect(frames).toBeLessThanOrEqual(41);
+    expect(frames).toBeLessThanOrEqual(44);
   });
 });

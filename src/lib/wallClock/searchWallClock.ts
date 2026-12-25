@@ -5,6 +5,8 @@ import { readDigits } from "./readDigits";
 
 /** No climb is shorter, so the clock is still running until then. */
 const SHORTEST_CLIMB = 4;
+/** Seconds after the start at which no clock can show a time yet. Digits seen then are printed there. */
+const TOO_EARLY = [1, 2, 3];
 /** How long after the start to look, and how often: first everywhere, then closely where something looked like a time. */
 const SECONDS = 40, FIRST_STEPS = [0.25, 0.5, 1], FEW_FRAMES = 20, CLOSE_STEP = 0.25, CLOSE_BY = 1.5, MOST_CLOSE_FRAMES = 60;
 /** Enough agreeing frames to stop looking. A race has two clocks, and both should have been seen by then. */
@@ -42,7 +44,8 @@ export async function searchWallClock(framesAt: FramesAt, { start, end, around =
   const steps = (step: number) => Array.from({ length: Math.max(0, Math.floor((last - from) / step) + 1) }, (_, index) => from + index * step);
   // Little video after the climb is quickly looked through closely at once.
   const firstStep = FIRST_STEPS.find(step => (last - from) / step < FEW_FRAMES) ?? FIRST_STEPS[FIRST_STEPS.length - 1];
-  if (!await look(steps(firstStep), 0, 0.6)) {
+  if (Number.isFinite(start)) await look(TOO_EARLY.map(seconds => start + seconds).filter(time => time >= 0 && time <= last), 0, 0.05);
+  if (!await look(steps(firstStep), 0.05, 0.55)) {
     const promising = readings.filter(({ time, texts }) => texts.some(text => (clockSeconds(text)?.seconds ?? Infinity) <= time - start + EARLY)).map(({ time }) => time);
     const close = steps(CLOSE_STEP).filter((time, index) => index % (firstStep / CLOSE_STEP) && promising.some(other => Math.abs(other - time) <= CLOSE_BY));
     // The clock is worth most just after the climb, before the camera turns away.
