@@ -18,6 +18,11 @@ SEGMENTS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '
 FONTS = ["arial.ttf", "arialbd.ttf", "impact.ttf", "verdana.ttf", "calibrib.ttf", "tahoma.ttf", "consola.ttf", "georgia.ttf", "segoeui.ttf", "trebucbd.ttf"]
 # Digits as television graphics and dot-matrix panels write them.
 DIGIT_FONTS = ["arialbd.ttf", "bahnschrift.ttf", "tahomabd.ttf", "verdanab.ttf", "seguisb.ttf", "segoeuib.ttf", "calibrib.ttf", "consolab.ttf", "lucon.ttf", "trebucbd.ttf", "framd.ttf", "impact.ttf", "arial.ttf", "micross.ttf"]
+# Writing that hangs or is printed next to clocks. Korean, Chinese and Japanese letters are full of strokes that look like a 1, 0 or 8.
+WORD_FONTS = {'latin': [*FONTS, *DIGIT_FONTS, "ariblk.ttf", "ariali.ttf"], 'korean': ["malgun.ttf", "malgunbd.ttf"], 'chinese': ["msyh.ttc", "msyhbd.ttc", "simhei.ttf", "simsun.ttc"],
+              'japanese': ["YuGothB.ttc", "YuGothM.ttc", "msgothic.ttc"]}
+WORDS = """SPEED CLIMBING WORLD CUP FINAL FINALS SEMIFINAL QUALIFICATION RECORD Voie record Hommes Femmes MEN WOMEN START LANE SPORT TEAM START FINISH FALSE SCORE TIME LIVE REPORT
+OLYMPIC SWEAT ROUTE HEAT RACE WINNER GOLD BASSA BASE BOULDER LEAD CLUB HALL DETIK SECONDS NATIONAL FEDERATION ASIA OPEN YOUTH JUNIOR SOLO BIG GOOD DOG SO SOS BOSS LOLO""".split()
 backgrounds = None
 rnd, uni = random.random, random.uniform
 
@@ -40,6 +45,27 @@ def clock_text():
     if r < .86: return f'{long}{random.choice(".:")}{digits(random.choice([1, 3]))}'
     if r < .94: return digits(random.randint(1, 5))
     return digits(2)
+
+
+def writing():
+    """Words, names and counts such as 1/2, 31 / 31 and 100%: none of it is a clock. With the font it takes."""
+    r = rnd()
+    if r < .15: kind, text = 'latin', ''.join(random.choice('ABCDEFGHIKLMNOPRSTUVWXYZabdeghiknorstu ') for _ in range(random.randint(2, 9)))
+    elif r < .40:
+        kind, text = 'latin', random.choice(WORDS)
+        if rnd() < .4: text = text.capitalize()
+        if rnd() < .3: text += ' ' + random.choice(WORDS)
+    elif r < .50: kind, text = 'latin', random.choice(['1/2', '1/4', '1/8', '1/16']) + random.choice(['', ' FINAL', ' FINALS', ' Final'])
+    elif r < .56:
+        whole = random.randint(3, 60)
+        kind, text = 'latin', f'{whole if rnd() < .5 else random.randint(1, whole)}{random.choice(["/", " / "])}{whole}'
+    elif r < .59: kind, text = 'latin', f'{random.choice([100, 100, random.randint(1, 99)])}%'
+    else:
+        kind = random.choice(['korean', 'korean', 'chinese', 'japanese'])
+        first, last = {'korean': (0xac00, 0xd7a3), 'chinese': (0x4e00, 0x9000), 'japanese': (0x3041, 0x30fa)}[kind]
+        common = '스피드클라이밍대회전국일반부여자남자강위전선수기록등반' if kind == 'korean' else '中国上海体育攀岩速度世界冠军男子女子決勝選手大会日本記録主办单位'
+        text = ''.join(random.choice(common) if rnd() < .4 else chr(random.randint(first, last)) for _ in range(random.randint(1, 9)))
+    return text, random.choice(WORD_FONTS[kind])
 
 
 def segment(name, w, h, t, g, joined):
@@ -105,7 +131,7 @@ def clearness(strip, light):
 def sample():
     """One strip as cropClock makes it: two planes, how many columns are used, and what it says. None when it does not fit."""
     h = 48.0
-    text, words = clock_text(), rnd() < .05
+    text, words = clock_text(), rnd() < .12
     style = rnd()
     lettering = None if words or style > .26 else written(text.replace(' ', ':'), h, style > .17)
     w = h * uni(.44, .72)
@@ -129,6 +155,14 @@ def sample():
     left, right = side(), side()
     above, below = [h * (uni(-.04, .5) if rnd() < .75 else uni(.3, 1.1)) for _ in range(2)]
     if lettering: x, slant, space, label = lettering.width, 0, 0, text.replace(' ', ':')
+    if words:
+        said, face = writing()
+        font = ImageFont.truetype(face, 60)
+        across = font.getbbox(said)
+        font = ImageFont.truetype(face, max(12, min(150, int(60 * h * uni(.9, 1.1) / max(8, across[3] - across[1])))))
+        words_box = font.getbbox(said)
+        x, slant, space = words_box[2] - words_box[0], 0, 0
+        if x > h * 5.2: x = h * uni(3, 5.2)  # the strip often ends in the middle of a word
     wide, tall = int(x - space + slant * h + left + right), int(h + above + below)
 
     lit, unlit = Image.new('L', (wide, tall)), Image.new('L', (wide, tall))
@@ -136,8 +170,8 @@ def sample():
     place = lambda px, py, x: (left + x + px + slant * (h - py), above + py)
     if lettering: lit.paste(lettering, (int(left), int(above - (lettering.height - h) / 2)))
     elif words:  # writing on a wall is not a clock
-        font = ImageFont.truetype(random.choice(FONTS), int(h * uni(.9, 1.25)))
-        on.text((left, above - h * .2), ''.join(random.choice('ABCDEFGHIKLMNOPRSTUVWXYZabdeghiknorstu ') for _ in range(random.randint(2, 9))), fill=255, font=font)
+        on.text((left - words_box[0], above - words_box[1]), said, fill=255, font=font)
+        if rnd() < .25: lit = lit.transform(lit.size, Image.AFFINE, (1, lean := uni(.05, .35), -lean * (above + h), 0, 1, 0), Image.BILINEAR)
         label = ''
     else:
         for letter, x in items:
