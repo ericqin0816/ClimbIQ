@@ -129,6 +129,19 @@ there, not how it does at another gym. `npm run benchmark:lane-clock` repeats th
 comparison if you have the recordings, which are private and not in this
 repository.
 
+Without a lane light, ClimbIQ listens for the start beeps or horn, checks that a
+climber leaves the ground, and then looks for a stopped clock on the wall. It asks
+you to confirm the time it read. On public videos with a stated or visible time:
+
+| Check | Clips used while building | New clips |
+| --- | ---: | ---: |
+| Wall clock read right | 13 of 18 | 3 of 7 |
+
+New clips were downloaded after the reader was finished. Labels were read from
+frames by an AI agent. `npm run benchmark:wall-clock` repeats the comparison if you
+have the recordings. The digit reader is a tiny network trained on
+[drawn clocks](scripts/clock-reader/README.md), and it runs on your device.
+
 General timing accuracy has not been established. The next evaluation needs
 independently reviewed start, Hold 10, and finish labels across more cameras and
 gyms. [Read the benchmark methodology and known limitations](REAL_VIDEO_BENCHMARK.md).
