@@ -32,7 +32,7 @@ def clock_text():
     pool = '01174' if rnd() < .25 else '0123456789'  # narrow digits are the hard ones
     digits = lambda n: ''.join(random.choice(pool) for _ in range(n))
     short = random.choice('456789') if rnd() < .6 else digits(1)
-    long = digits(1) + short if rnd() < .25 else '0' + short if rnd() < .5 else str(random.randint(10, 59))
+    long = digits(1) + short if rnd() < .2 else '0' + short if rnd() < .5 else '1' + digits(1) if rnd() < .4 else str(random.randint(10, 59))  # a 1 in front is easily missed
     r = rnd()
     if r < .22: return f'{short}.{digits(2)}'
     if r < .36: return f'{long}.{digits(2)}'
@@ -135,7 +135,7 @@ def sample():
     style = rnd()
     lettering = None if words or style > .26 else written(text.replace(' ', ':'), h, style > .17)
     w = h * uni(.44, .72)
-    t = h * (uni(.09, .2) if rnd() < .75 else uni(.18, .27))
+    t = h * (uni(.09, .2) if rnd() < .7 else uni(.18, .27) if rnd() < .75 else uni(.05, .09))
     joined = rnd() < .75
     g, slant = h * uni(-.03, .02), uni(0, .26) if rnd() < .7 else 0
     space = h * (uni(.05, .36) if rnd() < .85 else uni(.3, .6))
@@ -153,6 +153,11 @@ def sample():
     label = ''.join(letter for letter in text if dots_lit or letter not in '.:').replace(' ', '')
     side = lambda: h * (uni(-.06, .15) if rnd() < .2 else uni(.12, .8) if rnd() < .8 else uni(.5, 3))  # the box finder often cuts close
     left, right = side(), side()
+    beside = None if words or lettering or rnd() > .08 else random.choice(['left', 'right'])  # the edge of the clock of the next lane
+    if beside:
+        between = h * uni(.3, .9)
+        seen = between + w * uni(.1, .5)
+        left, right = (seen, right) if beside == 'left' else (left, seen)
     above, below = [h * (uni(-.04, .5) if rnd() < .75 else uni(.3, 1.1)) for _ in range(2)]
     if lettering: x, slant, space, label = lettering.width, 0, 0, text.replace(' ', ':')
     if words:
@@ -182,11 +187,16 @@ def sample():
             else:
                 for name in 'abcdefg':
                     (on if name in SEGMENTS[letter] else off).polygon([place(px, py, x) for px, py in segment(name, w, h, t, g, joined)], fill=255)
+        if beside:
+            letter, at = random.choice('0123456789'), -between - w if beside == 'left' else x - space + between
+            for name in SEGMENTS[letter]: on.polygon([place(px, py, at) for px, py in segment(name, w, h, t, g, joined)], fill=255)
         if rnd() < .1: lit = dotted(lit, t * uni(.55, 1), uni(.75, 1.05))
     lit_part, unlit_part = [np.asarray(image, np.float32)[..., None] / 255 for image in (lit, unlit)]
 
     colour, shape = light_colour(), lit_part.shape
-    case = np.ones((*shape[:2], 3), np.float32) * (uni(0, 45) if rnd() < .72 else uni(45, 170)) * np.random.uniform(.8, 1.2, 3) + np.linspace(-1, 1, shape[1])[None, :, None] * uni(-20, 20)
+    dark = not words and rnd() < .06  # dark digits on a light panel
+    if dark: colour = np.random.uniform(0, 60, 3)
+    case = np.ones((*shape[:2], 3), np.float32) * (uni(130, 240) if dark else uni(0, 45) if rnd() < .72 else uni(45, 170)) * np.random.uniform(.8, 1.2, 3) + np.linspace(-1, 1, shape[1])[None, :, None] * uni(-20, 20)
     if rnd() < .55:  # the edge of the case, with something bright or coloured outside
         outside = np.random.uniform(20, 240) * np.random.uniform(.6, 1.2, 3)
         if rnd() < .5: case[:int(above * uni(0, .8))] = outside
@@ -202,9 +212,9 @@ def sample():
             real[inside] = case[inside]
         elif rnd() < .6: real *= uni(.2, .6)
         case = real
-    ghost = uni(0, .22) if rnd() < .4 else 0
+    ghost = uni(0, .22) if rnd() < .4 and not dark else 0
     image = case * (1 - lit_part * uni(.8, 1)) + colour * lit_part * uni(.8, 1.1) + colour * unlit_part * ghost
-    if rnd() < .6:  # glare
+    if rnd() < .6 and not dark:  # glare
         glow = np.asarray(lit.filter(ImageFilter.GaussianBlur(h * uni(.04, .3))), np.float32)[..., None] / 255
         image = image + glow * (colour * .7 + 60) * uni(.2, 1.6)
     if rnd() < .25: image = image * uni(.4, .8) + uni(60, 150)  # haze
