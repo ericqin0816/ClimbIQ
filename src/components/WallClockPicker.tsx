@@ -21,6 +21,6 @@ export default function WallClockPicker({ clocks, onChoose, onNone }: { clocks: 
         <span aria-hidden="true">Use this time</span>
       </button>)}
     </div>
-    <p>Check it against the picture. <button type="button" className="quiet" onClick={onNone}>{clocks.length > 1 ? "Neither is mine" : "That is not mine"}</button></p>
+    <p>Check it against the picture. <button type="button" className="quiet" onClick={onNone}>{["That is not mine", "Neither is mine"][clocks.length - 1] ?? "None of these is mine"}</button></p>
   </div>;
 }
