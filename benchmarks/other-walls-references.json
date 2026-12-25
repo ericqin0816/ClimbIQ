@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "labelledBefore": "Labels and the held-out choice were written before the climb estimate engine existed.",
-  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths.",
+  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths. Clips in public-holdout were downloaded after both the start engine and the clock reader were finished, and were labelled after one run of each: starts were accepted as labels only where frames show the launch, and clocks were read from frames by eye.",
   "ownWall": "The owner's eight clips use benchmarks/labeled-climbs.json for totals and the lane clock for start and finish. 12.24, 12.42, 12.96, IMG_8903, IMG_9075 and IMG_9076 were used for tuning; IMG_9077 and IMG_9199 were held out.",
   "clips": [
     {
@@ -772,6 +772,244 @@
       "clocks": [
         "6.63"
       ]
+    },
+    {
+      "file": "practical-videos/public-holdout/4NakIr4Ehe8.mp4",
+      "set": "held-out",
+      "camera": "fixed",
+      "expect": "time",
+      "start": 3.05,
+      "finish": 9.65,
+      "total": 6.6,
+      "tolerance": 0.12,
+      "how": "total from the video's own title (6.60 s); start: the climbers leave the ground right after this sound in frames 0.12 s apart",
+      "notes": "Climber about 20 px tall, wide angle.",
+      "source": "https://www.youtube.com/watch?v=4NakIr4Ehe8",
+      "sha256": "52173dc4f39458716b66bd4b462545eb5eebe4420bcfc3b7e362c3af5aef89ce"
+    },
+    {
+      "file": "practical-videos/public-holdout/KxhPIrlUJfs.mp4",
+      "set": "held-out",
+      "camera": "hand-held pan",
+      "expect": "decline-or-right-lane",
+      "start": 2.06,
+      "finish": 8.28,
+      "total": 6.22,
+      "tolerance": 0.12,
+      "how": "total from the video's own title and the left clock; start: the climbers leave the ground right after this sound in frames 0.12 s apart",
+      "notes": "Two climbers, washed-out clocks in daylight.",
+      "source": "https://www.youtube.com/watch?v=KxhPIrlUJfs",
+      "sha256": "623ab6b6644b89f01603b0bda5090684399aa6f1f6b342222b62900135182df3",
+      "clocks": [
+        "6.22",
+        "6.86"
+      ]
+    },
+    {
+      "file": "practical-videos/public-holdout/b-3f9EwyjRE.mp4",
+      "set": "held-out",
+      "camera": "hand-held pan",
+      "expect": "decline-or-right-lane",
+      "start": 6.76,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.12,
+      "how": "start: the climbers leave the ground right after this sound in frames 0.12 s apart",
+      "notes": "Two climbers, no clock in view.",
+      "source": "https://www.youtube.com/watch?v=b-3f9EwyjRE",
+      "sha256": "0f865341adbde3434f4c60d5c70ce24c216b82c2c9d57d515f1010adb7f15eff"
+    },
+    {
+      "file": "practical-videos/public-holdout/jhJ1vn-hJPI.mp4",
+      "set": "held-out",
+      "camera": "broadcast",
+      "expect": "decline-or-right-lane",
+      "start": 13.46,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.12,
+      "how": "start: the climbers leave the ground right after this sound in frames 0.12 s apart; the lamp between the lanes turns green in the same frame",
+      "notes": "Two climbers. The picture cuts away before the finish.",
+      "source": "https://www.youtube.com/watch?v=jhJ1vn-hJPI",
+      "sha256": "d3abca3edda6049fed1b38930cef235666dd425c5b20d1e3fb32642f07f431e4"
+    },
+    {
+      "file": "practical-videos/public-holdout/tIfqavYWtyo.mp4",
+      "set": "held-out",
+      "camera": "broadcast",
+      "expect": "decline-or-right-lane",
+      "start": 13.07,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.12,
+      "how": "start: the climbers leave the ground right after this sound in frames 0.12 s apart",
+      "notes": "Two climbers. The picture cuts away before the finish.",
+      "source": "https://www.youtube.com/watch?v=tIfqavYWtyo",
+      "sha256": "cd464e54c2f2f441d357cc260bdb5297fe456d0f0115a7df419715f73f3b8904"
+    },
+    {
+      "file": "practical-videos/public-holdout/NLA4hFLMdBs.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 5.76,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Two views of a climb joined together.",
+      "source": "https://www.youtube.com/watch?v=NLA4hFLMdBs",
+      "sha256": "7e2df7da57f9155e07176012063e4100ea8c75bbfb1732b66d718c8e5f02cbbe",
+      "clocks": [
+        "5.76"
+      ]
+    },
+    {
+      "file": "practical-videos/public-holdout/wgmBXXC1-N4.mp4",
+      "set": "held-out",
+      "camera": "broadcast",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Glaring white and red digits.",
+      "source": "https://www.youtube.com/watch?v=wgmBXXC1-N4",
+      "sha256": "e9021cbb1d2530e60fe5b45dba8e47d7a9cf16dec326d802a820fa5e9c7c72b3",
+      "clocks": [
+        "5.757"
+      ]
+    },
+    {
+      "file": "practical-videos/public-holdout/vXNC8A88qDI.mp4",
+      "set": "held-out",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Two climbers, music over the start.",
+      "source": "https://www.youtube.com/watch?v=vXNC8A88qDI",
+      "sha256": "20b82dbb62cf223d5248d5fa53810798c27595725677b43a88428ebc23dd06ad",
+      "clocks": [
+        "7.59",
+        "8.94"
+      ]
+    },
+    {
+      "file": "practical-videos/public-holdout/99td9zHuS4o.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "News report with several short cuts.",
+      "source": "https://www.youtube.com/watch?v=99td9zHuS4o",
+      "sha256": "8647f7cce65806bb193a4026bf1fea8ac892df5ebc867923ac0ebf2ff6f51725"
+    },
+    {
+      "file": "practical-videos/public-holdout/Ga5BML_bde4.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Olympic highlights with replays.",
+      "source": "https://www.youtube.com/watch?v=Ga5BML_bde4",
+      "sha256": "74fd280403b2fd47d2cb33413b24a0e8030ed05a936f82d69da95146ee598a6e"
+    },
+    {
+      "file": "practical-videos/public-holdout/Lwwp1kMZVXI.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Camera on the climber's head.",
+      "source": "https://www.youtube.com/watch?v=Lwwp1kMZVXI",
+      "sha256": "385c8a3c665dc9e574adbe7f94cf35561d29177d196f39ee97225fa1b6c5d8f5"
+    },
+    {
+      "file": "practical-videos/public-holdout/_3zjJHW1_D4.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Edited film with slow motion.",
+      "source": "https://www.youtube.com/watch?v=_3zjJHW1_D4",
+      "sha256": "52cf5364666df712bb399f8e2cebbd166a3e6f06fe34a76a0848fc4807f63d3b"
+    },
+    {
+      "file": "practical-videos/public-holdout/_fPe0tbAs3o.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Edited portrait of a climber.",
+      "source": "https://www.youtube.com/watch?v=_fPe0tbAs3o",
+      "sha256": "e5316393c83324f4d487fb76bb72121703394ed143f1817c5012412fc2775d43"
+    },
+    {
+      "file": "practical-videos/public-holdout/ajF7u2BvkbY.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Broadcast montage.",
+      "source": "https://www.youtube.com/watch?v=ajF7u2BvkbY",
+      "sha256": "6bc6fc530c427b3e903badd2b175d615cc0355164cc823cc0003829064076dce"
+    },
+    {
+      "file": "practical-videos/public-holdout/cV5Si1d2s3A.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Broadcast with replays.",
+      "source": "https://www.youtube.com/watch?v=cV5Si1d2s3A",
+      "sha256": "a5225e876f079a15535c0ffcfb28d8862c7d5e7f332273ee38a0967897242e30"
+    },
+    {
+      "file": "practical-videos/public-holdout/rn7V8Zr_HvU.mp4",
+      "set": "held-out",
+      "camera": "edited",
+      "expect": "decline",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "twelve frames spread over the clip show cuts or no speed climb",
+      "notes": "Rope climbing, not a speed wall.",
+      "source": "https://www.youtube.com/watch?v=rn7V8Zr_HvU",
+      "sha256": "988bfe56a93477275abaf7c650e2c440b97f70edfd76a3aedef3ef8f6dd7ff50"
     }
   ]
 }
