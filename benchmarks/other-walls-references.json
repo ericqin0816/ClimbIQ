@@ -64,6 +64,9 @@
       "start": 5.34,
       "finish": 12.42,
       "total": 7.08,
+      "clocks": [
+        "7.08"
+      ],
       "tolerance": 0.12,
       "how": "total from the wall timer (0:07.08) and title; start: the timer resets at 5.44 and shows a change about 0.1 s after the foot leaves, as measured on p02; finish: start + total",
       "notes": "No start tone. The wall's clock starts when the foot leaves the mat. The climber is small at the top.",
@@ -77,6 +80,9 @@
       "start": 7.32,
       "finish": 13.34,
       "total": 6.02,
+      "clocks": [
+        "6.02"
+      ],
       "tolerance": 0.12,
       "how": "total from the wall timer (0:06.02) and title; start: foot leaves the mat, timer resets by 7.44; finish: start + total, hand meets the pad at 13.2-13.35",
       "notes": "Same gym as h07 and p02. Somebody shouts before the start.",
@@ -90,6 +96,9 @@
       "start": 12.03,
       "finish": 20.78,
       "total": 8.75,
+      "clocks": [
+        "8.75"
+      ],
       "tolerance": 0.08,
       "how": "total from the wall timer (0:08.75); start: foot leaves the mat between 12.00 and 12.04, timer resets at 12.14; finish: start + total, the reach is seen there",
       "notes": "Seven seconds of titles, then music over the whole climb.",
@@ -103,6 +112,9 @@
       "start": 2.09,
       "finish": 8.31,
       "total": 6.22,
+      "clocks": [
+        "6.22"
+      ],
       "tolerance": 0.06,
       "how": "start: third beep, agreed by two earlier observers; total from the left wall timer (6.22) and title",
       "notes": "Two climbers; the right one finishes about 0.6 s later.",
@@ -116,6 +128,10 @@
       "start": 2.68,
       "finish": 8.08,
       "total": 5.401,
+      "clocks": [
+        "5.401",
+        "5.625"
+      ],
       "tolerance": 0.06,
       "how": "start: third beep onset; total from the wall timer (5.401 left, 5.625 right)",
       "notes": "Two climbers. A cut to a close-up at about 10.4 s.",
@@ -142,6 +158,9 @@
       "start": 18.62,
       "finish": 25.86,
       "total": 7.24,
+      "clocks": [
+        "7.24"
+      ],
       "tolerance": 0.05,
       "how": "start: lower lamp turns green between 18.585 and 18.652 (two earlier observers); total from the wall timer (7.24)",
       "notes": "Two climbers under spotlights; the left one is still climbing when the right one finishes.",
@@ -155,6 +174,9 @@
       "start": 3.65,
       "finish": 10.17,
       "total": 6.52,
+      "clocks": [
+        "6.52"
+      ],
       "tolerance": 0.1,
       "how": "start: foot leaves the mat at 3.65; the left wall timer first shows its final green 06.52 at 10.18",
       "notes": "No sound track. Two climbers; the right one comes off.",
