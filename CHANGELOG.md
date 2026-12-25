@@ -3,6 +3,25 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Read your time from the wall clock — 2026-12-25 (0.34.0)
+
+- When there is no lane light but the start is known, look for a lit clock on the
+  wall that has stopped. The app shows the clock, cut from your video, next to the
+  digits it read. Confirm it and the finish is set from it; nothing is used until
+  you do. In a race it can offer both clocks.
+- This also works after you set the start by hand: run the analysis again.
+- It reads seven-segment clocks. It found the right time in 13 of the 18 labelled
+  clips it was built with, but only in 3 of 7 clips it had never seen, and there it
+  offered a wrong time for three clocks. Compare it with the picture. Dot-matrix
+  boards and printed graphics are often misread.
+- Find more starts from beeps or a horn, including climbers filmed from close by.
+  27 of 37 labelled starts in clips from other places are now timed, each within
+  0.06 s of its label. Most of those labels were placed with the same sound finder
+  and then checked in frames, so they show that the right moment is chosen rather
+  than how exact it is.
+- Refuse a start sound that comes while somebody is already climbing, which happens
+  in edited clips whose sound belongs to another moment.
+
 ## Find the start in gyms without a lane light — 2026-12-23 (0.33.0)
 
 - When there is no lane light, listen for the start beeps or start horn and check
