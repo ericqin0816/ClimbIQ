@@ -50,7 +50,8 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
     whole = whole.slice(-2);
   }
   // 2024 on a banner is a year. A clock at exactly 7.00 is rare, one half hidden or still being set is not.
-  if (/^0?20[1-3]\d$/.test(cleaned) || !Number(part)) return null;
+  // Clocks with thousandths often run in tenths: 5.200 has not stopped yet.
+  if (/^0?20[1-3]\d$/.test(cleaned) || !Number(part) || /^\d00$/.test(part)) return null;
   const seconds = Number(`${whole}.${part}`);
   return seconds >= SHORTEST && seconds < LONGEST ? { seconds, decimals: part.length } : null;
 }
@@ -80,7 +81,7 @@ const CLOCKLIKE = /[.:]|^0/;
 const MOST_OFFERS = 3;
 
 /** How sure the full digits must be next to the cut ones. The edge of the case can look like a 1: 16.36 for 6.36. */
-const WHOLE = 0.25;
+const WHOLE = 0.45;
 
 interface Candidate { seconds: number; decimals: number; digits: string; score: number; clocklike: boolean; clear: Map<number, ClockReading> }
 
