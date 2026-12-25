@@ -12,7 +12,7 @@ describe("clockSeconds", () => {
     ["05783", 5.783], ["13437", 13.437], ["01432", 14.32], ["0:5783", 57.83],
   ])("reads %s", (text, seconds) => { expect(clockSeconds(text)?.seconds).toBe(seconds); });
 
-  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
+  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
 });
 
 describe("stoppedClocks", () => {
@@ -48,6 +48,12 @@ describe("stoppedClocks", () => {
 
   it("offers one of two readings that each miss another end", () => {
     expect(stoppedClocks([...seen("7.74", [15, 16, 17, 18]), ...seen("7.41", [19, 20, 21])]).map(({ seconds }) => seconds)).toEqual([7.74]);
+  });
+
+  it("believes digits that never show a dot only next to a clock that does", () => {
+    const bare = seen("1862", [12, 13, 14, 15], 0.9, 0.2);
+    expect(stoppedClocks(bare)).toEqual([]);
+    expect(stoppedClocks([...bare, ...seen("6.36", [12, 13, 14, 15, 16], 0.9, 0.8)]).map(({ seconds }) => seconds)).toEqual([6.36, 18.62]);
   });
 
   it("does not believe a time that cannot have passed yet", () => {

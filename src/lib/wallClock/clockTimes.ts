@@ -47,6 +47,8 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
     if (whole.length > 2 && !/^0+$/.test(whole.slice(0, -2))) return null;
     whole = whole.slice(-2);
   }
+  // 2024 on a banner is a year. A clock at exactly 7.00 is rare, one half hidden or still being set is not.
+  if (/^20[1-3]\d$/.test(cleaned) || !Number(part)) return null;
   const seconds = Number(`${whole}.${part}`);
   return seconds >= SHORTEST && seconds < LONGEST ? { seconds, decimals: part.length } : null;
 }
@@ -67,7 +69,10 @@ const CLEAR = 0.2;
 /** Clear frames, the sum of all chances, and how long the digits stood still, for a time to be offered. */
 const LEAST_FRAMES = 2, LEAST_CHANCE = 0.9, LEAST_SECONDS = 0.45;
 
-interface Candidate { seconds: number; decimals: number; digits: string; score: number; clear: Map<number, ClockReading> }
+/** A dot, a colon or a zero in front: a clock writes 6.36 or 0636, a logo or a phone number seldom does. */
+const CLOCKLIKE = /[.:]|^0/;
+
+interface Candidate { seconds: number; decimals: number; digits: string; score: number; clocklike: boolean; clear: Map<number, ClockReading> }
 
 /**
  * Every time at which a clock was seen standing still, likeliest first. With the
@@ -77,20 +82,23 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
   const candidates = new Map<string, Candidate>();
   for (const text of readings.flatMap(({ texts }) => texts)) {
     const value = clockSeconds(text), key = value?.seconds.toFixed(value.decimals);
-    if (!value || candidates.has(key!)) continue;
+    if (!value) continue;
+    const before = candidates.get(key!), clocklike = CLOCKLIKE.test(text);
+    if (before) { before.clocklike ||= clocklike; continue; }
     const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>();
     for (const reading of readings) {
       if (reading.time < start + value.seconds - EARLY) continue;
       const chance = spellings(digits, value.decimals).reduce((sum, spelling) => sum + reading.chance(spelling), 0);
       if (chance > (best.get(reading.time)?.chance ?? 0)) best.set(reading.time, { reading, chance });
     }
-    candidates.set(key!, { ...value, digits, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
+    candidates.set(key!, { ...value, digits, clocklike, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
       clear: new Map([...best].filter(([, { chance }]) => chance >= CLEAR).map(([time, { reading }]) => [time, reading])) });
   }
   // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. Two clear looks at all of them are enough to know better.
   for (const full of candidates.values()) for (const [key, cut] of candidates) {
     if (full.clear.size < LEAST_FRAMES || full.digits.length !== cut.digits.length + 1 || !(full.digits.startsWith(cut.digits) || full.digits.endsWith(cut.digits))) continue;
     full.score += cut.score;
+    full.clocklike ||= cut.clocklike;
     full.clear = new Map([...cut.clear, ...full.clear]);
     candidates.delete(key);
   }
@@ -102,6 +110,8 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
     if (found.some(other => shifted(other.digits, candidate.digits) || (alike(other.digits, candidate.digits) && !apart(other, candidate)))) continue;
     found.push(candidate);
   }
+  // Bare digits count once this video has shown that it holds a clock.
+  if (!found.some(({ clocklike }) => clocklike)) return [];
   return found.map(({ seconds, decimals, digits, clear }) => {
     const clearest = [...clear.values()].reduce((best, reading) => reading.chance(digits) * reading.height > best.chance(digits) * best.height ? reading : best);
     return { seconds, decimals, readings: clear.size, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
