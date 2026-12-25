@@ -42,7 +42,7 @@ async function readClip({ file: path, set, start, clocks = [] }) {
     }
   };
   const { clocks: found, frames } = await searchWallClock(framesAt, { start: start ?? -Infinity, end: duration, around });
-  return { name: basename(path), set, clocks, offered: found.map(({ seconds, decimals, readings }) => ({ time: seconds.toFixed(decimals), readings })), frames, seconds: deciding / 1000 };
+  return { name: basename(path), set, clocks, offered: found.map(({ seconds, decimals, readings, seen }) => ({ time: seconds.toFixed(decimals), readings, seen })), frames, seconds: deciding / 1000 };
 }
 
 async function main() {
@@ -68,7 +68,7 @@ async function main() {
     if (hit) total.read++;
     const wrong = offered.filter(({ time }) => !clocks.some(clock => same(clock, time)));
     total.others += wrong.length;
-    console.log(name.padEnd(28), (clocks.join(" / ") || "no clock labelled").padEnd(18), (clocks.length ? hit ? "read" : "missed" : "").padEnd(7), offered.map(({ time, readings }) => `${time} in ${readings}`).join(", ").padEnd(30), `${frames} frames, ${seconds.toFixed(1)} s`);
+    console.log(name.padEnd(28), (clocks.join(" / ") || "no clock labelled").padEnd(18), (clocks.length ? hit ? "read" : "missed" : "").padEnd(7), offered.map(({ time, readings, seen }) => `${time} in ${readings} (at ${seen.time.toFixed(2)})`).join(", ").padEnd(30), `${frames} frames, ${seconds.toFixed(1)} s`);
   }
   for (const [set, { read, labelled, others }] of Object.entries(totals)) console.log(`${set}: ${read} of ${labelled} clips with a labelled clock read; ${others} other times offered.`);
 }
