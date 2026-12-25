@@ -3037,7 +3037,7 @@ function App() {
       const reason = reviewedRawTime !== undefined && reviewedRawTime !== originalSuggestedStart
         ? "The Start frame changed."
         : "The recording or climber context needs a new lane check.";
-      setAutoAnalysisStatus(`Start accepted at ${acceptedStart.toFixed(3)}s. ${reason} Review Finish manually or run automatic analysis again.`);
+      setAutoAnalysisStatus(`Start accepted at ${acceptedStart.toFixed(3)}s. ${reason} Run the analysis again to look for a wall clock with your time, or review the finish yourself.`);
       return;
     }
     commitAcceptedStartContext(pendingContext, acceptedStart);
