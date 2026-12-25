@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HEIGHT, WIDTH = 24, 112  # STRIP_HEIGHT and STRIP_WIDTH in cropClock.ts
-WORKERS = 7
+WORKERS = 4
 SEGMENTS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg'}
 FONTS = ["arial.ttf", "arialbd.ttf", "impact.ttf", "verdana.ttf", "calibrib.ttf", "tahoma.ttf", "consola.ttf", "georgia.ttf", "segoeui.ttf", "trebucbd.ttf"]
 # Digits as television graphics and dot-matrix panels write them.
@@ -42,8 +42,16 @@ def clock_text():
     return digits(2)
 
 
-def segment(name, w, h, t, g):
-    """Corners of one segment of a digit w by h, t thick, with a gap g at its ends."""
+def segment(name, w, h, t, g, joined):
+    """Corners of one segment of a digit w by h, t thick, with a gap g at its ends. Joined ones fill the corners of the digit, others end in a point."""
+    if joined:
+        g, half = max(0, g), h / 2
+        points = {'a': [(g, 0), (w - g, 0), (w - t - g, t), (t + g, t)], 'f': [(0, g), (t, t + g), (t, half - t / 2 - g), (t / 2, half - g), (0, half - g)],
+                  'g': [(t / 2 + g, half), (t + g, half - t / 2), (w - t - g, half - t / 2), (w - t / 2 - g, half), (w - t - g, half + t / 2), (t + g, half + t / 2)]}
+        if name in points: return points[name]
+        if name == 'b': return [(w - x, y) for x, y in points['f']]
+        if name == 'd': return [(x, h - y) for x, y in points['a']]
+        return [(x if name == 'e' else w - x, h - y) for x, y in points['f']]
     across = lambda y: [(t * .5 + g, y), (t + g, y - t / 2), (w - t - g, y - t / 2), (w - t * .5 - g, y), (w - t - g, y + t / 2), (t + g, y + t / 2)]
     down = lambda x, y0, y1: [(x, y0 + t * .5 + g), (x + t / 2, y0 + t + g), (x + t / 2, y1 - t - g), (x, y1 - t * .5 - g), (x - t / 2, y1 - t - g), (x - t / 2, y0 + t + g)]
     return {'a': lambda: across(t / 2), 'g': lambda: across(h / 2), 'd': lambda: across(h - t / 2), 'f': lambda: down(t / 2, 0, h / 2),
@@ -96,21 +104,23 @@ def clearness(strip, light):
 
 def sample():
     """One strip as cropClock makes it: two planes, how many columns are used, and what it says. None when it does not fit."""
-    h = 64.0
+    h = 48.0
     text, words = clock_text(), rnd() < .05
     style = rnd()
     lettering = None if words or style > .26 else written(text.replace(' ', ':'), h, style > .17)
     w = h * uni(.44, .72)
     t = h * (uni(.09, .2) if rnd() < .75 else uni(.18, .27))
+    joined = rnd() < .75
     g, slant = h * uni(-.03, .02), uni(0, .26) if rnd() < .7 else 0
     space = h * (uni(.05, .36) if rnd() < .85 else uni(.3, .6))
+    apart = w * uni(.15, .75) if rnd() < .25 else 0  # two panels side by side, with the dots where they meet
     dot, dots_lit, dot_shift = h * uni(.10, .24), rnd() < .9, uni(0, .8)
     x, items = 0, []
     for letter in text:
         if letter == ' ': x += w * uni(.25, 1)
         elif letter in '.:':
-            if dots_lit: items.append((letter, x + space * (dot_shift - .5)))
-            x += dot * .9
+            if dots_lit: items.append((letter, x + space * (dot_shift - .5) + apart / 2))
+            x += dot * .9 + apart
         else:
             items.append((letter, x))
             x += w + space
@@ -137,18 +147,18 @@ def sample():
                     on.ellipse([*corner, *(np.array(corner) + dot)], fill=255)
             else:
                 for name in 'abcdefg':
-                    (on if name in SEGMENTS[letter] else off).polygon([place(px, py, x) for px, py in segment(name, w, h, t, g)], fill=255)
-        if rnd() < .1: lit = dotted(lit, t * uni(.55, 1), uni(.7, 1.05))
+                    (on if name in SEGMENTS[letter] else off).polygon([place(px, py, x) for px, py in segment(name, w, h, t, g, joined)], fill=255)
+        if rnd() < .1: lit = dotted(lit, t * uni(.55, 1), uni(.75, 1.05))
     lit_part, unlit_part = [np.asarray(image, np.float32)[..., None] / 255 for image in (lit, unlit)]
 
     colour, shape = light_colour(), lit_part.shape
     case = np.ones((*shape[:2], 3), np.float32) * (uni(0, 45) if rnd() < .72 else uni(45, 170)) * np.random.uniform(.8, 1.2, 3) + np.linspace(-1, 1, shape[1])[None, :, None] * uni(-20, 20)
-    if rnd() < .45:  # the edge of the case, with something bright or coloured outside
+    if rnd() < .55:  # the edge of the case, with something bright or coloured outside
         outside = np.random.uniform(20, 240) * np.random.uniform(.6, 1.2, 3)
         if rnd() < .5: case[:int(above * uni(0, .8))] = outside
         if rnd() < .5: case[shape[0] - int(below * uni(0, .8)):] = outside
-        if rnd() < .4: case[:, :int(left * uni(0, .8))] = outside
-        if rnd() < .4: case[:, shape[1] - int(right * uni(0, .8)):] = outside
+        if rnd() < .4: case[:, :int(left * uni(0, 1))] = outside
+        if rnd() < .4: case[:, shape[1] - int(right * uni(0, 1)):] = outside
     if rnd() < .6:  # hanging in front of something real
         real = np.array(Image.fromarray(backgrounds[random.randrange(len(backgrounds))]).resize((shape[1], shape[0]), Image.BILINEAR), np.float32)
         if rnd() < .75:
