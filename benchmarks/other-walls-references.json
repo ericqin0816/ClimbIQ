@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "labelledBefore": "Labels and the held-out choice were written before the climb estimate engine existed.",
-  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file.",
+  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths.",
   "ownWall": "The owner's eight clips use benchmarks/labeled-climbs.json for totals and the lane clock for start and finish. 12.24, 12.42, 12.96, IMG_8903, IMG_9075 and IMG_9076 were used for tuning; IMG_9077 and IMG_9199 were held out.",
   "clips": [
     {
@@ -461,6 +461,295 @@
       "notes": "",
       "sha256": "7abc8f12697a4f80db14bf0932b742f87e11a3e19fe18a56d8f1b8f2b8863cef",
       "checkedLater": "After seeing engine output: four climbers really start just after 12.2 s in one unbroken shot, and the broadcast clock starts running about 12.3 s. The label is left as decline."
+    },
+    {
+      "file": "practical-videos/public-forty/3MOjj7yPx24.mp4",
+      "set": "tuned",
+      "camera": "fixed",
+      "expect": "time",
+      "start": 7.52,
+      "finish": 13.9,
+      "total": 6.38,
+      "tolerance": 0.05,
+      "how": "start: onset of the 650/1940 Hz start horn; total: the title",
+      "notes": "Same gym as h08. Wide angle.",
+      "source": "https://www.youtube.com/watch?v=3MOjj7yPx24",
+      "sha256": "2f26db1897eef3fe7c695b13fc9aa687285316c4cd9d0b2a0e79bd9d88d6152e"
+    },
+    {
+      "file": "practical-videos/public-forty/p_Qpq-snFbE.mp4",
+      "set": "tuned",
+      "camera": "fixed",
+      "expect": "time",
+      "start": 2.44,
+      "finish": 9.06,
+      "total": 6.62,
+      "tolerance": 0.05,
+      "how": "start: onset of the 650/1940 Hz start horn; total: the title",
+      "notes": "Same gym as h08. A bystander crouches beside the start.",
+      "source": "https://www.youtube.com/watch?v=p_Qpq-snFbE",
+      "sha256": "f76a5fbad82cca10cabfbf9a14d295c6f7a9438cbfc5e409cdacbcf76720c704"
+    },
+    {
+      "file": "practical-videos/public-forty/R_v7YZQrkFo.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "time",
+      "start": 11.03,
+      "finish": 16.79,
+      "total": 5.76,
+      "tolerance": 0.06,
+      "how": "start: onset of the 650/1940 Hz start horn; total: the wall clock (0:05.76 left, 0:06.30 right) and the title",
+      "notes": "Two climbers. The crowd cheers near a beep pitch at 17.8 s.",
+      "source": "https://www.youtube.com/watch?v=R_v7YZQrkFo",
+      "sha256": "41b8084836e684e3fecf46b3f6fea6e17ac25c648629d8184344433c2371572b",
+      "clocks": [
+        "5.76",
+        "6.30"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/gjB-hV3at0s.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 13.02,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.06,
+      "how": "start: onset of the third beep, feet leave right after it",
+      "notes": "Two climbers, camera close to the wall.",
+      "source": "https://www.youtube.com/watch?v=gjB-hV3at0s",
+      "sha256": "569bd09add2a6bd7498602d5d89ce3789611c7a081a05eb2ccd353309f75ea5c"
+    },
+    {
+      "file": "practical-videos/public-forty/ktxxI_IPXjA.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 13.34,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.06,
+      "how": "start: onset of the third beep, climbers move by 13.57",
+      "notes": "Two climbers.",
+      "source": "https://www.youtube.com/watch?v=ktxxI_IPXjA",
+      "sha256": "7f7cbece0caf79cb1094bc0295fa69c2ce1218104258373dd6d8497e5950a67e"
+    },
+    {
+      "file": "practical-videos/public-forty/o9doJsS_ezQ.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 9.17,
+      "finish": 15.43,
+      "total": 6.26,
+      "tolerance": 0.15,
+      "how": "start: onset of the 650/1940 Hz start horn; total: the wall clock (6.26 right; the left one is not readable)",
+      "notes": "Two climbers. The picture already shows movement at 9.06, so the sound runs a little late.",
+      "source": "https://www.youtube.com/watch?v=o9doJsS_ezQ",
+      "sha256": "c93720c93be86998f008935a3c05961ccd978c8d948be1d2fd56bccead260eb4",
+      "clocks": [
+        "6.26"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/0LDe3g6_MLY.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 2.57,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.06,
+      "how": "start: onset of the start horn; the wall clock reads 00.02 at 2.81",
+      "notes": "Two climbers. The stopped clock is blurred.",
+      "source": "https://www.youtube.com/watch?v=0LDe3g6_MLY",
+      "sha256": "09b8ee2f4bd6b9c16bda5eac3efd20104d56fff1cef27d5876b8a0515703d823"
+    },
+    {
+      "file": "practical-videos/public-forty/wQKabIwi8PM.mp4",
+      "set": "tuned",
+      "camera": "broadcast",
+      "expect": "time",
+      "start": 7.52,
+      "finish": 15.261,
+      "total": 7.741,
+      "tolerance": 0.08,
+      "how": "start: onset of the 650/1940 Hz start horn; total: the broadcast clock (0:07.741 left, 0:08.379 right) and the title",
+      "notes": "Two climbers. A cut at about 8.4 s changes the view.",
+      "source": "https://www.youtube.com/watch?v=wQKabIwi8PM",
+      "sha256": "3cbffc8eb638606355f7e6501799da2e59650e674a879a2ce9008e1737ac5c99",
+      "clocks": [
+        "7.741",
+        "8.379"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/Bxzy9YaFHek.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 0.92,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.1,
+      "how": "start: onset of the start horn; the climber moves by 1.14",
+      "notes": "One climber. The clip ends before the top.",
+      "source": "https://www.youtube.com/watch?v=Bxzy9YaFHek",
+      "sha256": "b18eca50d5b210af1832567e3302fbbc41e56d49a76b1d317da95d60a4b56e7c"
+    },
+    {
+      "file": "practical-videos/public-forty/y59xNbPZgzs.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "start-only",
+      "start": 47.17,
+      "finish": null,
+      "total": null,
+      "tolerance": 0.06,
+      "how": "start: onset of the third beep, clear in the spectrum; feet leave right after it",
+      "notes": "Two climbers. A minute of preparation before the climb.",
+      "source": "https://www.youtube.com/watch?v=y59xNbPZgzs",
+      "sha256": "23539ccbeea9f43a341116dbfeac40eca4c6594b3d535f155eb1c7c0699917c8"
+    },
+    {
+      "file": "practical-videos/public-forty/Gann_LAVCzk.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 28.94,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Left clock still runs.",
+      "source": "https://www.youtube.com/watch?v=Gann_LAVCzk",
+      "sha256": "54bf664052fa04000910dedd4dd8035388f79377e80fa924cc46595c429eea01",
+      "clocks": [
+        "28.94"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/zmnfUzP1F2U.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 6.36,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Left clock still runs. The right one reads 6.35 in a few blurred frames.",
+      "source": "https://www.youtube.com/watch?v=zmnfUzP1F2U",
+      "sha256": "8939945be5816753f9b30d8c38225d2569ddb28648b6b40a9b06b842c92df284",
+      "clocks": [
+        "6.36"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/zgv4ZHp6aJU.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "One board shows both lanes in turn, after a lane number.",
+      "source": "https://www.youtube.com/watch?v=zgv4ZHp6aJU",
+      "sha256": "82b03bc0ce4b645858794e6002564deba8ae5f3c90e0bf7bbdc6b513318a7afb",
+      "clocks": [
+        "9.56",
+        "9.75"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/o54rzRn_3HU.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 8.3,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Clock stands on the floor and is reflected in a window.",
+      "source": "https://www.youtube.com/watch?v=o54rzRn_3HU",
+      "sha256": "d04a666acd34ba657ae94a46dbb3805e4cd79fe3930caff85c69c21dbf2406d3",
+      "clocks": [
+        "8.30"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/agfHl-CNkQ0.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 14.32,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "One board alternates between the stopped time and the lane that still runs.",
+      "source": "https://www.youtube.com/watch?v=agfHl-CNkQ0",
+      "sha256": "69490407bcd54b91b82fdb889fcef9d4f4c3854811a53a8b57d42cc4e7d5ed7c",
+      "clocks": [
+        "14.32"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/HKsuqYB4Ad4.mp4",
+      "set": "tuned",
+      "camera": "broadcast",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": null,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Broadcast clock that writes 05:60.",
+      "source": "https://www.youtube.com/watch?v=HKsuqYB4Ad4",
+      "sha256": "73b1ad7aeaab17af8d0da18e10456f4aea38c2f0bd18ee050cb359f18c6e3814",
+      "clocks": [
+        "5.60",
+        "5.92"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/TCGzoTdcETo.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 6.47,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Small dim clock beside the wall.",
+      "source": "https://www.youtube.com/watch?v=TCGzoTdcETo",
+      "sha256": "39a115e0808769bbd5d358bbe5c7832cb5d60030942e0eddc0d6891034d30d83",
+      "clocks": [
+        "6.47"
+      ]
+    },
+    {
+      "file": "practical-videos/public-forty/rzdY6n2xinQ.mp4",
+      "set": "tuned",
+      "camera": "hand-held pan",
+      "expect": "clock-only",
+      "start": null,
+      "finish": null,
+      "total": 6.63,
+      "tolerance": null,
+      "how": "the stopped clock was read from native frames",
+      "notes": "Dim clock in daylight, written 06.63 with a wide decimal point.",
+      "source": "https://www.youtube.com/watch?v=rzdY6n2xinQ",
+      "sha256": "b0ad962487a5c50d89c9c69fa96689e144ee5ffbfcb8a95a7aa89075e5e180c9",
+      "clocks": [
+        "6.63"
+      ]
     }
   ]
 }
