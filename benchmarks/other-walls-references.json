@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "labelledBefore": "Labels and the held-out choice were written before the climb estimate engine existed.",
-  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths. Clips in public-holdout were downloaded after both the start engine and the clock reader were finished, and were labelled after one run of each: starts were accepted as labels only where frames show the launch, and clocks were read from frames by eye. Clips in public-more were split into learning and held-out by channel before anyone looked at them; those listed here were labelled before the second generation of the clock reader read them, and copies of clips used for learning or tuning were left out. They test the clock reader only.",
+  "interpretation": "Source seconds. Totals from a wall timer or the uploader's title are the wall's own time; starts and finishes were read from native frames and spectra by an AI agent, not measured by timing equipment. tolerance is how far off the label itself may be. expect says what the engine may do: time, or decline, or decline unless a lane is chosen. checkedLater notes were added after the engine ran; no label was changed. Media are private or third-party and stay outside Git. The engine never sees this file. For clips in public-forty the start sound was located with the same tone finder the engine uses and then confirmed in frames and against visible wall clocks, so they test whether the right moment is chosen, not the tone finder's last hundredths. Clips in public-holdout were downloaded after both the start engine and the clock reader were finished, and were labelled after one run of each: starts were accepted as labels only where frames show the launch, and clocks were read from frames by eye. Clips in public-more were split into learning and held-out by channel before anyone looked at them; those listed here were labelled before the second generation of the clock reader read them, and copies of clips used for learning or tuning were left out. They test the clock reader only. clockSet same-channel marks clips from a channel or gym that also gave the reader clocks to learn from; they were set apart before the new reader was run on them, and do not count as held out for the clock.",
   "ownWall": "The owner's eight clips use benchmarks/labeled-climbs.json for totals and the lane clock for start and finish. 12.24, 12.42, 12.96, IMG_8903, IMG_9075 and IMG_9076 were used for tuning; IMG_9077 and IMG_9199 were held out.",
   "clips": [
     {
@@ -76,6 +76,7 @@
     {
       "file": "practical-videos/practical-evidence-ten/p01.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "hand-held pan",
       "expect": "time",
       "start": 7.32,
@@ -108,6 +109,7 @@
     {
       "file": "practical-videos/overnight-holdouts/h06.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "hand-held pan",
       "expect": "decline-or-left-lane",
       "start": 2.09,
@@ -843,6 +845,7 @@
     {
       "file": "practical-videos/public-holdout/vXNC8A88qDI.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "hand-held pan",
       "expect": "clock-only",
       "start": null,
@@ -1708,6 +1711,7 @@
     {
       "file": "practical-videos/public-more/y2QLROiPvWs.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "unknown",
       "expect": "clock-only",
       "start": null,
@@ -1743,6 +1747,7 @@
     {
       "file": "practical-videos/public-more/z3ak4WhFGYc.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "unknown",
       "expect": "clock-only",
       "start": null,
@@ -1941,6 +1946,7 @@
     {
       "file": "practical-videos/public-more/FN0nywi-9hk.mp4",
       "set": "held-out",
+      "clockSet": "same-channel",
       "camera": "unknown",
       "expect": "clock-only",
       "start": 2.7,

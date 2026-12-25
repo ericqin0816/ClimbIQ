@@ -28,7 +28,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".."), PARALLEL = 
 /** Frames come from a grid this fine, as ffmpeg gives them at a steady rate. */
 const PER_SECOND = 4;
 
-async function readClip({ file: path, set, start, clocks = [] }) {
+async function readClip({ file: path, set, clockSet = set, start, clocks = [] }) {
   const file = join(ROOT, ".private-media", path), { duration } = await clipSize(file);
   // Without a labelled start, any that leaves the end of the clip to look at will do.
   const around = start ?? Math.max(0, duration - 44);
@@ -42,7 +42,7 @@ async function readClip({ file: path, set, start, clocks = [] }) {
     }
   };
   const { clocks: found, frames } = await searchWallClock(framesAt, { start: start ?? -Infinity, end: duration, around });
-  return { name: basename(path), set, clocks, offered: found.map(({ seconds, decimals, readings, seen }) => ({ time: seconds.toFixed(decimals), readings, seen })), frames, seconds: deciding / 1000 };
+  return { name: basename(path), set: clockSet, clocks, offered: found.map(({ seconds, decimals, readings, seen }) => ({ time: seconds.toFixed(decimals), readings, seen })), frames, seconds: deciding / 1000 };
 }
 
 async function main() {

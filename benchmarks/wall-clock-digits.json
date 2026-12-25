@@ -1,5 +1,5 @@
 {
-  "about": "Digits read from wall clocks in public climbing videos, to teach the clock reader. Each clip lists [second, middle x, middle y, text], with places as shares of the frame. Clips are named by their YouTube id. None of them is a held-out clip of other-walls-references.json.",
+  "about": "Digits read from wall clocks in public climbing videos, to teach the clock reader. Each clip lists [second, middle x, middle y, text], with places as shares of the frame. Clips are named by their YouTube id. None of them is held out in other-walls-references.json, and none comes from a channel known to have a held-out clip there.",
   "clips": {
     "-Bh19-Kd7kU": [[26,0.533,0.099,"1749"],[26.5,0.53,0.074,"1800"],[27,0.514,0.071,"1858"],[27.5,0.473,0.091,"1999"],[28,0.452,0.092,"1950"]],
     "-J3tBKOoHAM": [[30,0.577,0.156,"1098"],[31,0.556,0.081,"1098"]],
