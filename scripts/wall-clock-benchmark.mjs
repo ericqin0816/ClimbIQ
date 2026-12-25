@@ -52,7 +52,7 @@ async function main() {
   const rows = await pool(chosen, PARALLEL, clip => new Promise((done, fail) => {
     const worker = idle.pop();
     worker.once("error", fail);
-    worker.once("message", row => { idle.push(worker); done(row); });
+    worker.once("message", row => { worker.off("error", fail); idle.push(worker); done(row); });
     worker.postMessage(clip);
   }));
   for (const worker of workers) worker.terminate();
