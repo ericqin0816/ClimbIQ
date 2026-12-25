@@ -23,13 +23,14 @@ def block(inputs, outputs, kernel, padding):
 
 
 class Reader(nn.Module):
-    """Two planes in, one guess per two columns out. Guess 0 means nothing is there."""
+    """Two planes in, one guess per two columns out. Guess 0 means nothing is there. A sixth width adds one more look at the shapes."""
 
     def __init__(self, widths):
         super().__init__()
-        a, b, c, d, e = widths
-        self.f = nn.Sequential(block(2, a, 3, 1), nn.MaxPool2d(2), block(a, b, 3, 1), nn.MaxPool2d((2, 1)), block(b, c, 3, 1), nn.MaxPool2d((2, 1)),
-                               block(c, d, 3, (0, 1)), block(d, e, (1, 5), (0, 2)), nn.Conv2d(e, len(CHARACTERS) + 1, 1))
+        a, b, c, *more, d, e = widths
+        again = [block(c, more[0], 3, 1)] if more else []
+        self.f = nn.Sequential(block(2, a, 3, 1), nn.MaxPool2d(2), block(a, b, 3, 1), nn.MaxPool2d((2, 1)), block(b, c, 3, 1), *again, nn.MaxPool2d((2, 1)),
+                               block(more[0] if more else c, d, 3, (0, 1)), block(d, e, (1, 5), (0, 2)), nn.Conv2d(e, len(CHARACTERS) + 1, 1))
 
     def forward(self, strips):
         return self.f(strips)[:, :, 0].permute(2, 0, 1)
