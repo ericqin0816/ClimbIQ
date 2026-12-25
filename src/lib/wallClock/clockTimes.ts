@@ -43,7 +43,8 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
     if (/[.:]/.test(cleaned) && !/^0{1,2}[.:]\d{4,5}$/.test(cleaned)) return null;
     if (digits.length < 3 || digits.length > 7) return null;
     // 0:07.741 and 00:07.74 are both six digits: the minutes must be nothing and the seconds must make sense.
-    const cut = digits.length === 7 || (digits.length === 6 && !digits.startsWith("000")) ? 3 : 2;
+    // 5166 is 5.166 and 1432 is 14.32: nobody climbs in 1.432 s, and hardly anybody takes 51.66 s.
+    const cut = digits.length === 7 || (digits.length === 6 && !digits.startsWith("000")) || (digits.length === 4 && digits[0] >= String(SHORTEST)) ? 3 : 2;
     whole = digits.slice(0, -cut); part = digits.slice(-cut);
     if (whole.length > 2 && !/^0+$/.test(whole.slice(0, -2))) return null;
     whole = whole.slice(-2);
