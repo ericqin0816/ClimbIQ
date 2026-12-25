@@ -56,8 +56,8 @@ async function main() {
     worker.postMessage(clip);
   }));
   for (const worker of workers) worker.terminate();
-  // 7.74 for a clock that shows 7.741 is right as far as it goes.
-  const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
+  // 7.74 for a clock that shows 7.741 is right as far as it goes. Then the thousandths are missing.
+  const same = (label, time) => Number(label) === Number(time) || label.startsWith(time);
   const totals = {};
   for (const { name, set, clocks, offered, frames, seconds } of rows) {
     const hit = offered.some(({ time }) => clocks.some(clock => same(clock, time)));
