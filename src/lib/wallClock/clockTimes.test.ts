@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { clockSeconds, stoppedClocks, type ClockReading } from "./clockTimes";
 
-const seen = (text: string, times: number[], confidence = 0.9, x = 0.5): ClockReading[] =>
-  times.map(time => ({ time, text, confidence, x, y: 0.2, width: 0.1, height: 0.03 }));
+const plain = (text: string) => text.replace(/[.:]/g, "");
+const seen = (text: string, times: number[], sure = 0.9, x = 0.5): ClockReading[] =>
+  times.map(time => ({ time, texts: [text], chance: digits => digits === plain(text) ? sure : 0, x, y: 0.2, width: 0.1, height: 0.03 }));
 
 describe("clockSeconds", () => {
   it.each([
@@ -15,8 +16,9 @@ describe("clockSeconds", () => {
 
 describe("stoppedClocks", () => {
   it("needs the same time again and again", () => {
-    expect(stoppedClocks(seen("6.36", [12, 12.5]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12]))).toEqual([]);
     expect(stoppedClocks(seen("6.36", [12, 12.2, 12.4]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.5], 0.3))).toEqual([]);
     expect(stoppedClocks(seen("6.36", [12, 12.5, 13, 13.5]))).toMatchObject([{ seconds: 6.36, decimals: 2, readings: 4 }]);
   });
 
@@ -29,9 +31,22 @@ describe("stoppedClocks", () => {
     expect(stoppedClocks([...seen("5.76", [17, 18, 19], 0.9, 0.2), ...seen("6.30", [18, 19, 20], 0.8, 0.8)]).map(({ seconds }) => seconds)).toEqual([5.76, 6.3]);
   });
 
+  it("adds up looks that are too blurred to read", () => {
+    const blurred = [13, 13.5, 14, 14.5].map(time => ({ ...seen("6.3", [time])[0], chance: (digits: string) => digits === "636" ? 0.3 : digits === "630" ? 0.1 : 0 }));
+    expect(stoppedClocks([...seen("6.36", [12]), ...blurred])).toMatchObject([{ seconds: 6.36, readings: 5 }]);
+  });
+
+  it("keeps two close times when both are in view at once", () => {
+    expect(stoppedClocks([...seen("5.81", [17, 18, 19], 0.9, 0.2), ...seen("5.87", [17, 18, 19], 0.8, 0.8)]).map(({ seconds }) => seconds)).toEqual([5.81, 5.87]);
+  });
+
   it("prefers the full time over one with an end digit missing", () => {
     expect(stoppedClocks([...seen("4.32", [24, 25, 26, 27]), ...seen("14.32", [28, 29])])).toMatchObject([{ seconds: 14.32, readings: 6 }]);
     expect(stoppedClocks([...seen("7.74", [15, 16, 17, 18]), ...seen("0:07.741", [19, 20])])).toMatchObject([{ seconds: 7.741, decimals: 3 }]);
+  });
+
+  it("offers one of two readings that each miss another end", () => {
+    expect(stoppedClocks([...seen("7.74", [15, 16, 17, 18]), ...seen("7.41", [19, 20, 21])]).map(({ seconds }) => seconds)).toEqual([7.74]);
   });
 
   it("does not believe a time that cannot have passed yet", () => {

@@ -1,14 +1,16 @@
 /**
- * Turns many single readings of a wall clock into the time it stopped at.
- * One reading can be wrong; a stopped clock shows the same digits again and
- * again, and a running one keeps up with the video.
+ * Turns many looks at a wall clock into the time it stopped at. Most looks are
+ * too blurred to read outright, but each still says how well a given time fits.
+ * A stopped clock fits the same time again and again; a running one never does.
  */
 
 export interface ClockReading {
   /** Source seconds of the frame. */
   time: number;
-  text: string;
-  confidence: number;
+  /** What it seems to say. More than one guess is fine. */
+  texts: string[];
+  /** 0-1: how likely this strip shows exactly these digits. */
+  chance(digits: string): number;
   /** Where in the frame, as shares of its size. */
   x: number; y: number; width: number; height: number;
 }
@@ -20,14 +22,14 @@ export interface StoppedClock {
   decimals: number;
   /** The clearest frame that shows it, and where. */
   seen: Pick<ClockReading, "time" | "x" | "y" | "width" | "height">;
-  /** Frames that agree. */
+  /** Frames that clearly agree. */
   readings: number;
 }
 
 /** Shortest and longest climb worth believing. */
 const SHORTEST = 4, LONGEST = 100;
 /** The start and the frame times may each be a little off. */
-const EARLY = 0.4;
+export const EARLY = 0.4;
 
 /** Seconds on a clock: 6.36, 06:63, 0:05.76, 00:07.741, or the same without its dots. Null when it is not a stopped time. */
 export function clockSeconds(text: string): { seconds: number; decimals: number } | null {
@@ -50,47 +52,72 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
   return seconds >= SHORTEST && seconds < LONGEST ? { seconds, decimals: part.length } : null;
 }
 
+/** A frame agrees clearly from this chance on. */
+const CLEAR = 0.2;
+/** Clear frames, the sum of all chances, and how long the digits stood still, for a time to be offered. */
+const LEAST_FRAMES = 2, LEAST_CHANCE = 0.9, LEAST_SECONDS = 0.45;
+
+interface Candidate { seconds: number; decimals: number; digits: string; score: number; clear: Map<number, ClockReading> }
+
 /**
- * Every time at which a clock was seen standing still, clearest first. With the
+ * Every time at which a clock was seen standing still, likeliest first. With the
  * start of the climb known, a clock counts only once that much time has passed.
  */
 export function stoppedClocks(readings: ClockReading[], start = -Infinity): StoppedClock[] {
-  const groups = new Map<string, { seconds: number; decimals: number; members: ClockReading[] }>();
-  for (const reading of readings) {
-    const value = clockSeconds(reading.text);
-    if (!value || reading.time < start + value.seconds - EARLY) continue;
-    const key = value.seconds.toFixed(value.decimals), group = groups.get(key) ?? { ...value, members: [] };
-    // Boxes of different sizes can hold the same digits of one frame.
-    const twin = group.members.findIndex(other => other.time === reading.time && Math.abs(other.x - reading.x) < 0.1 && Math.abs(other.y - reading.y) < 0.1);
-    if (twin < 0) group.members.push(reading);
-    else if (group.members[twin].confidence < reading.confidence) group.members[twin] = reading;
-    groups.set(key, group);
-  }
-  // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. Two full readings are enough to know better.
-  const ends = (long: string, short: string) => long.length === short.length + 1 && (long.startsWith(short) || long.endsWith(short));
-  for (const [key, group] of groups) {
-    if (group.members.length < 2) continue;
-    for (const [other, cut] of groups) if (ends(key.replace(".", ""), other.replace(".", ""))) {
-      group.members.push(...cut.members.filter(({ time }) => !group.members.some(member => member.time === time)).map(member => ({ ...member, confidence: member.confidence * 0.7 })));
-      groups.delete(other);
+  const candidates = new Map<string, Candidate>();
+  for (const text of readings.flatMap(({ texts }) => texts)) {
+    const value = clockSeconds(text), key = value?.seconds.toFixed(value.decimals);
+    if (!value || candidates.has(key!)) continue;
+    const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>();
+    for (const reading of readings) {
+      if (reading.time < start + value.seconds - EARLY) continue;
+      const chance = spellings(digits, value.decimals).reduce((sum, spelling) => sum + reading.chance(spelling), 0);
+      if (chance > (best.get(reading.time)?.chance ?? 0)) best.set(reading.time, { reading, chance });
     }
+    candidates.set(key!, { ...value, digits, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
+      clear: new Map([...best].filter(([, { chance }]) => chance >= CLEAR).map(([time, { reading }]) => [time, reading])) });
   }
-  const weight = (group: { members: ClockReading[] }) => group.members.reduce((sum, { confidence }) => sum + confidence, 0);
-  const ranked = [...groups.values()].sort((a, b) => weight(b) - weight(a)), found: StoppedClock[] = [];
-  for (const group of ranked) {
-    const { members, seconds, decimals } = group, times = members.map(({ time }) => time);
-    if (members.length < 3 || weight(group) < 1.8 || Math.max(...times) - Math.min(...times) < 0.9) continue;
-    // The same clock misread: one digit off, or a digit short.
-    if (found.some(other => alike(other.seconds.toFixed(other.decimals), seconds.toFixed(decimals)))) continue;
-    const best = members.reduce((clear, reading) => reading.confidence * reading.height > clear.confidence * clear.height ? reading : clear);
-    found.push({ seconds, decimals, readings: members.length, seen: { time: best.time, x: best.x, y: best.y, width: best.width, height: best.height } });
+  // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. Two clear looks at all of them are enough to know better.
+  for (const full of candidates.values()) for (const [key, cut] of candidates) {
+    if (full.clear.size < LEAST_FRAMES || full.digits.length !== cut.digits.length + 1 || !(full.digits.startsWith(cut.digits) || full.digits.endsWith(cut.digits))) continue;
+    full.score += cut.score;
+    full.clear = new Map([...cut.clear, ...full.clear]);
+    candidates.delete(key);
   }
-  return found;
+  const found: Candidate[] = [];
+  for (const candidate of [...candidates.values()].sort((a, b) => b.score - a.score)) {
+    const times = [...candidate.clear.keys()];
+    if (times.length < LEAST_FRAMES || candidate.score < LEAST_CHANCE || Math.max(...times) - Math.min(...times) < LEAST_SECONDS) continue;
+    // One digit off is the same clock misread, unless both were seen at once in different places.
+    if (found.some(other => shifted(other.digits, candidate.digits) || (alike(other.digits, candidate.digits) && !apart(other, candidate)))) continue;
+    found.push(candidate);
+  }
+  return found.map(({ seconds, decimals, digits, clear }) => {
+    const clearest = [...clear.values()].reduce((best, reading) => reading.chance(digits) * reading.height > best.chance(digits) * best.height ? reading : best);
+    return { seconds, decimals, readings: clear.size, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
+  });
+}
+
+/** 5.76 is also written 05.76, 0:05.76 and 00:05.76. */
+function spellings(digits: string, decimals: number): string[] {
+  const seconds = digits.padStart(decimals + 2, "0");
+  return [...new Set([digits, seconds, `0${seconds}`, `00${seconds}`])];
+}
+
+/** 774 and 741 are both cut from 7741. */
+const shifted = (a: string, b: string) => a.length === b.length && (a.slice(1) === b.slice(0, -1) || b.slice(1) === a.slice(0, -1));
+
+function apart(a: Candidate, b: Candidate): boolean {
+  let frames = 0;
+  for (const [time, one] of a.clear) {
+    const other = b.clear.get(time);
+    if (other && Math.abs(one.x - other.x) > Math.max(one.width, other.width)) frames++;
+  }
+  return frames >= LEAST_FRAMES;
 }
 
 /** Same digits but one changed, or one missing. */
 function alike(a: string, b: string): boolean {
-  a = a.replace(".", ""); b = b.replace(".", "");
   if (a.length === b.length) return [...a].filter((digit, at) => digit !== b[at]).length <= 1;
   const [short, long] = a.length < b.length ? [a, b] : [b, a];
   if (long.length - short.length > 1) return false;
