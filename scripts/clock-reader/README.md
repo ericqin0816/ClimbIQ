@@ -1,6 +1,6 @@
 # Clock reader training
 
-`src/lib/wallClock/readerWeights.ts` holds two very small networks (40,000 and 50,000 numbers) that read
+`src/lib/wallClock/readerWeights.ts` holds two very small networks (about 50,000 and 70,000 numbers) that read
 seven-segment digits from a strip 24 pixels tall. These scripts made them. The app never runs them.
 
 They learn from drawn clocks only: random digits, colours, glare, blur, tilt and compression, placed on
@@ -23,4 +23,4 @@ python export.py DATA/first.pt DATA/second.pt       # writes src/lib/wallClock/r
 Then check it on real recordings: `node scripts/wall-clock-benchmark.mjs`.
 
 The clips are other people's videos and stay out of Git, so a new run gives similar networks, not the same ones.
-The first network used widths `12,24,36,48,48` and thinner drawn digits.
+The first network saw 144,000 drawn clocks. The second saw 240,000 more and used widths `16,32,48,64,64`.
