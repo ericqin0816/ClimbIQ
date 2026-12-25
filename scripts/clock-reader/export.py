@@ -25,7 +25,7 @@ short = lambda numbers: [float(f'{number:.5g}') for number in numbers]
 
 def layers(file):
     state = torch.load(file, map_location='cpu')
-    net = Reader([state[f'f.{at}.0.weight'].shape[0] for at in (0, 2, 4, 6, 7)])
+    net = Reader([numbers.shape[0] for name, numbers in state.items() if name.endswith('.0.weight')])
     net.load_state_dict(state)
     lines = []
     for part in net.f:
