@@ -8,6 +8,7 @@
  *
  *   node scripts/wall-clock-benchmark.mjs             every clip with a labelled start or clock
  *   node scripts/wall-clock-benchmark.mjs p02 R_v7    names containing any of these
+ *   node scripts/wall-clock-benchmark.mjs --clips=my.json    clips listed in another file of the same shape
  */
 import { readFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
@@ -27,7 +28,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".."), PARALLEL = 
 /** Frames come from a grid this fine, as ffmpeg gives them at a steady rate. */
 const PER_SECOND = 4;
 
-async function readClip({ file: path, set, start, clocks = [] }) {
+async function readClip({ file: path, set, clockSet = set, start, clocks = [] }) {
   const file = join(ROOT, ".private-media", path), { duration } = await clipSize(file);
   // Without a labelled start, any that leaves the end of the clip to look at will do.
   const around = start ?? Math.max(0, duration - 44);
@@ -41,18 +42,19 @@ async function readClip({ file: path, set, start, clocks = [] }) {
     }
   };
   const { clocks: found, frames } = await searchWallClock(framesAt, { start: start ?? -Infinity, end: duration, around });
-  return { name: basename(path), set, clocks, offered: found.map(({ seconds, decimals, readings }) => ({ time: seconds.toFixed(decimals), readings })), frames, seconds: deciding / 1000 };
+  return { name: basename(path), set: clockSet, clocks, offered: found.map(({ seconds, decimals, readings, seen }) => ({ time: seconds.toFixed(decimals), readings, seen })), frames, seconds: deciding / 1000 };
 }
 
 async function main() {
   const args = process.argv.slice(2), names = args.filter(arg => !arg.startsWith("--"));
-  const { clips } = JSON.parse(await readFile(join(ROOT, "benchmarks/other-walls-references.json"), "utf8"));
+  const list = args.find(arg => arg.startsWith("--clips="))?.slice(8) ?? join(ROOT, "benchmarks/other-walls-references.json");
+  const { clips } = JSON.parse(await readFile(list, "utf8"));
   const chosen = clips.filter(({ file, start, clocks }) => names.length ? names.some(name => file.includes(name)) : clocks || start !== null);
   const idle = Array.from({ length: Math.min(PARALLEL, chosen.length) }, () => new Worker(fileURLToPath(import.meta.url))), workers = [...idle];
   const rows = await pool(chosen, PARALLEL, clip => new Promise((done, fail) => {
     const worker = idle.pop();
     worker.once("error", fail);
-    worker.once("message", row => { idle.push(worker); done(row); });
+    worker.once("message", row => { worker.off("error", fail); idle.push(worker); done(row); });
     worker.postMessage(clip);
   }));
   for (const worker of workers) worker.terminate();
@@ -66,7 +68,7 @@ async function main() {
     if (hit) total.read++;
     const wrong = offered.filter(({ time }) => !clocks.some(clock => same(clock, time)));
     total.others += wrong.length;
-    console.log(name.padEnd(28), (clocks.join(" / ") || "no clock labelled").padEnd(18), (clocks.length ? hit ? "read" : "missed" : "").padEnd(7), offered.map(({ time, readings }) => `${time} in ${readings}`).join(", ").padEnd(30), `${frames} frames, ${seconds.toFixed(1)} s`);
+    console.log(name.padEnd(28), (clocks.join(" / ") || "no clock labelled").padEnd(18), (clocks.length ? hit ? "read" : "missed" : "").padEnd(7), offered.map(({ time, readings, seen }) => `${time} in ${readings} (at ${seen.time.toFixed(2)})`).join(", ").padEnd(30), `${frames} frames, ${seconds.toFixed(1)} s`);
   }
   for (const [set, { read, labelled, others }] of Object.entries(totals)) console.log(`${set}: ${read} of ${labelled} clips with a labelled clock read; ${others} other times offered.`);
 }

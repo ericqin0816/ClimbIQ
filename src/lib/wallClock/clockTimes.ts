@@ -27,7 +27,7 @@ export interface StoppedClock {
 }
 
 /** Shortest and longest climb worth believing. */
-const SHORTEST = 4, LONGEST = 100;
+const SHORTEST = 4, LONGEST = 60;
 /** The start and the frame times may each be a little off. */
 export const EARLY = 0.4;
 
@@ -42,14 +42,26 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
     // A mark in any other place means digits were missed.
     if (/[.:]/.test(cleaned) && !/^0{1,2}[.:]\d{4,5}$/.test(cleaned)) return null;
     if (digits.length < 3 || digits.length > 7) return null;
-    // 0:07.741 and 00:07.74 are both six digits: the minutes must be nothing and the seconds must make sense.
-    const cut = digits.length === 7 || (digits.length === 6 && !digits.startsWith("000")) ? 3 : 2;
+    const cut = lostDecimals(digits, /^0{1,2}[.:]/.test(cleaned));
     whole = digits.slice(0, -cut); part = digits.slice(-cut);
     if (whole.length > 2 && !/^0+$/.test(whole.slice(0, -2))) return null;
     whole = whole.slice(-2);
   }
+  // 2024 on a banner is a year. A clock at exactly 7.00 is rare, one half hidden or still being set is not.
+  if (/^20[1-3]\d$/.test(cleaned) || !Number(part)) return null;
   const seconds = Number(`${whole}.${part}`);
   return seconds >= SHORTEST && seconds < LONGEST ? { seconds, decimals: part.length } : null;
+}
+
+/** Thousandths or hundredths, when the dot was not read? Nobody climbs in 1.432 s, and hardly anybody takes 51.66 s. */
+function lostDecimals(digits: string, minutes: boolean): 2 | 3 {
+  const quick = digits[0] >= String(SHORTEST);
+  switch (digits.length) {
+    case 4: return quick ? 3 : 2; // 5.166, 14.32, 06.63
+    case 5: return minutes || digits.startsWith("00") || (digits[0] === "0" && digits[1] < String(SHORTEST)) ? 2 : 3; // 0:08.30 and 0:14.32, but 05.783 and 13.437
+    case 6: return digits.startsWith("000") ? 2 : 3; // 00:08.30, 0:07.741
+    default: return digits.length === 7 ? 3 : 2;
+  }
 }
 
 /** A frame agrees clearly from this chance on. */
@@ -57,30 +69,41 @@ const CLEAR = 0.2;
 /** Clear frames, the sum of all chances, and how long the digits stood still, for a time to be offered. */
 const LEAST_FRAMES = 2, LEAST_CHANCE = 0.9, LEAST_SECONDS = 0.45;
 
-interface Candidate { seconds: number; decimals: number; digits: string; score: number; clear: Map<number, ClockReading> }
+/** A dot, a colon or a zero in front: a clock writes 6.36 or 0636, a logo or a phone number seldom does. */
+const CLOCKLIKE = /[.:]|^0/;
+
+/** Nobody wants to look through more. */
+const MOST_OFFERS = 3;
+
+interface Candidate { seconds: number; decimals: number; digits: string; score: number; clocklike: boolean; clear: Map<number, ClockReading> }
 
 /**
- * Every time at which a clock was seen standing still, likeliest first. With the
- * start of the climb known, a clock counts only once that much time has passed.
+ * The times at which a clock was seen standing still, likeliest first. With the
+ * start of the climb known, a clock counts only once that much time has passed,
+ * and digits that were already there before are a logo or somebody else's time.
  */
 export function stoppedClocks(readings: ClockReading[], start = -Infinity): StoppedClock[] {
   const candidates = new Map<string, Candidate>();
   for (const text of readings.flatMap(({ texts }) => texts)) {
     const value = clockSeconds(text), key = value?.seconds.toFixed(value.decimals);
-    if (!value || candidates.has(key!)) continue;
-    const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>();
+    if (!value) continue;
+    const before = candidates.get(key!), clocklike = CLOCKLIKE.test(text);
+    if (before) { before.clocklike ||= clocklike; continue; }
+    const digits = key!.replace(".", ""), best = new Map<number, { reading: ClockReading; chance: number }>(), tooEarly = new Set<number>();
     for (const reading of readings) {
-      if (reading.time < start + value.seconds - EARLY) continue;
       const chance = spellings(digits, value.decimals).reduce((sum, spelling) => sum + reading.chance(spelling), 0);
+      if (reading.time < start + value.seconds - EARLY) { if (chance >= CLEAR) tooEarly.add(reading.time); continue; }
       if (chance > (best.get(reading.time)?.chance ?? 0)) best.set(reading.time, { reading, chance });
     }
-    candidates.set(key!, { ...value, digits, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
+    if (tooEarly.size >= LEAST_FRAMES) best.clear();
+    candidates.set(key!, { ...value, digits, clocklike, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
       clear: new Map([...best].filter(([, { chance }]) => chance >= CLEAR).map(([time, { reading }]) => [time, reading])) });
   }
   // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. Two clear looks at all of them are enough to know better.
   for (const full of candidates.values()) for (const [key, cut] of candidates) {
     if (full.clear.size < LEAST_FRAMES || full.digits.length !== cut.digits.length + 1 || !(full.digits.startsWith(cut.digits) || full.digits.endsWith(cut.digits))) continue;
     full.score += cut.score;
+    full.clocklike ||= cut.clocklike;
     full.clear = new Map([...cut.clear, ...full.clear]);
     candidates.delete(key);
   }
@@ -92,7 +115,8 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
     if (found.some(other => shifted(other.digits, candidate.digits) || (alike(other.digits, candidate.digits) && !apart(other, candidate)))) continue;
     found.push(candidate);
   }
-  return found.map(({ seconds, decimals, digits, clear }) => {
+  found.sort((a, b) => Number(b.clocklike) - Number(a.clocklike));
+  return found.slice(0, MOST_OFFERS).map(({ seconds, decimals, digits, clear }) => {
     const clearest = [...clear.values()].reduce((best, reading) => reading.chance(digits) * reading.height > best.chance(digits) * best.height ? reading : best);
     return { seconds, decimals, readings: clear.size, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
   });

@@ -66,7 +66,7 @@ async function main() {
   const { estimateClimb, startSounds, videoWindow, NO_START_SOUND } = await engine("climbEstimate/estimateClimb.ts");
   const { gridColumns } = await engine("climbEstimate/types.ts");
   const { fitLaneClocks } = await engine("laneClock/fitLaneClock.ts");
-  const outside = JSON.parse(await readFile(join(ROOT, "benchmarks/other-walls-references.json"), "utf8")).clips.map(clip => ({ ...clip, group: `other walls, ${clip.set}` }));
+  const outside = JSON.parse(await readFile(join(ROOT, "benchmarks/other-walls-references.json"), "utf8")).clips.filter(({ expect }) => expect !== "clock-only").map(clip => ({ ...clip, group: `other walls, ${clip.set}` }));
   const own = Object.entries(OWN).flatMap(([set, files]) => files.map(file => ({ file: `private-videos/${file}`, own: true, set, group: `own wall, ${set}` })));
   const clips = [...own, ...outside].filter(({ file }) => !names.length || names.some(name => file.includes(name)));
   const rows = await pool(clips, PARALLEL, async clip => {

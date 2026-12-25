@@ -3,6 +3,19 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Read wall clocks in more gyms — 2026-12-25 (0.35.0)
+
+- The clock reader has now learned from 2,133 real clock pictures in 126 public
+  climbing videos, next to better drawn ones. On 54 clips from other channels it
+  finds the right time in 37. The version before found 19 of the same 54.
+- It understands clocks whose dot cannot be made out: 5166 is 5.166 and 05783 is
+  5.783. It no longer offers years, round times such as 7.00, or digits that were
+  on the wall before the climb could have ended.
+- It offers three times at most, clocks before other digits. It still misreads:
+  on those 54 clips it also offered 39 other times. About a third were real times
+  of another run or a personal best on screen. Compare the digits with the picture.
+- Reading one frame takes less time than before.
+
 ## Read your time from the wall clock — 2026-12-25 (0.34.0)
 
 - When there is no lane light but the start is known, look for a lit clock on the

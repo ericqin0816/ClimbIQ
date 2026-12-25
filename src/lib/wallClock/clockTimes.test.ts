@@ -8,10 +8,11 @@ const seen = (text: string, times: number[], sure = 0.9, x = 0.5): ClockReading[
 describe("clockSeconds", () => {
   it.each([
     ["6.36", 6.36], ["28.94", 28.94], ["06:63", 6.63], ["0:05.76", 5.76], [":5.76", 5.76], ["0:07.741", 7.741], ["00:07.74", 7.74],
-    ["636", 6.36], ["1432", 14.32], ["00830", 8.3], ["000830", 8.3], ["007741", 7.741],
+    ["636", 6.36], ["1432", 14.32], ["00830", 8.3], ["000830", 8.3], ["007741", 7.741], ["5166", 5.166], ["51.66", 51.66],
+    ["05783", 5.783], ["13437", 13.437], ["01432", 14.32], ["0:5783", 57.83],
   ])("reads %s", (text, seconds) => { expect(clockSeconds(text)?.seconds).toBe(seconds); });
 
-  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
+  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00", "65.578"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
 });
 
 describe("stoppedClocks", () => {
@@ -47,6 +48,21 @@ describe("stoppedClocks", () => {
 
   it("offers one of two readings that each miss another end", () => {
     expect(stoppedClocks([...seen("7.74", [15, 16, 17, 18]), ...seen("7.41", [19, 20, 21])]).map(({ seconds }) => seconds)).toEqual([7.74]);
+  });
+
+  it("puts a clock with a dot before digits without one", () => {
+    const bare = seen("1862", [12, 13, 14, 15, 16], 0.9, 0.2);
+    expect(stoppedClocks([...bare, ...seen("6.36", [12, 13, 14, 15], 0.9, 0.8)]).map(({ seconds }) => seconds)).toEqual([6.36, 18.62]);
+  });
+
+  it("leaves out digits that were there before that much time had passed", () => {
+    expect(stoppedClocks(seen("5.74", [11, 12, 13, 16, 17, 18]), 10)).toEqual([]);
+    expect(stoppedClocks(seen("5.74", [16, 17, 18]), 10)).toHaveLength(1);
+  });
+
+  it("offers three times at most", () => {
+    const many = ["5.11", "6.22", "7.33", "8.44", "9.55"].flatMap((text, at) => seen(text, [12, 13, 14], 0.9, at / 5));
+    expect(stoppedClocks(many)).toHaveLength(3);
   });
 
   it("does not believe a time that cannot have passed yet", () => {
