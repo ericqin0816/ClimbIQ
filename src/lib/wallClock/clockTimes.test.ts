@@ -12,7 +12,7 @@ describe("clockSeconds", () => {
     ["05783", 5.783], ["13437", 13.437], ["01432", 14.32], ["0:5783", 57.83],
   ])("reads %s", (text, seconds) => { expect(clockSeconds(text)?.seconds).toBe(seconds); });
 
-  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
+  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00", "65.578"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
 });
 
 describe("stoppedClocks", () => {

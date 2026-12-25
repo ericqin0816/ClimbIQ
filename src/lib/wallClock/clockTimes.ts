@@ -27,7 +27,7 @@ export interface StoppedClock {
 }
 
 /** Shortest and longest climb worth believing. */
-const SHORTEST = 4, LONGEST = 100;
+const SHORTEST = 4, LONGEST = 60;
 /** The start and the frame times may each be a little off. */
 export const EARLY = 0.4;
 
