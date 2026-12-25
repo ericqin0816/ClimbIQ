@@ -20,6 +20,7 @@ import SavedAttemptsPanel from "./components/SavedAttemptsPanel";
 import AnalysisActivity, { AnalysisWall, TrackingProgress } from "./components/AnalysisActivity";
 import LanePicker from "./components/LanePicker";
 import TimerDigits from "./components/TimerDigits";
+import WallClockPicker from "./components/WallClockPicker";
 import WallReadout from "./components/WallReadout";
 import VideoAttachmentChoice from "./components/VideoAttachmentChoice";
 import type { PreparedVideo } from "./lib/preparedVideo";
@@ -63,6 +64,7 @@ import type { Hold10SecondPassResult } from "./lib/hold10SecondPass";
 import type { Hold10TargetResolution } from "./lib/holdTarget";
 import { resolveHold10Target } from "./lib/holdTarget";
 import { analyzePoseVideo, PoseAnalysisCancelledError } from "./lib/poseAnalysis";
+import type { SeenClock } from "./lib/wallClock/analyzeWallClock";
 import { chooseLaneClock, laneClockDetection, OWN_TIMES_DISAGREE, type LaneChoice, type LaneClockDecision } from "./lib/laneClock/chooseLaneClock";
 import type { LaneClock } from "./lib/laneClock/types";
 import { analyzeRouteSplits } from "./lib/routeSplits";
@@ -181,6 +183,8 @@ interface FusedStartEvidenceOutcome {
   laneEvidenceRunKey: string | null;
 }
 
+interface EstimatedClimbStart { detection: StartSignalDetectionResult; climber?: NormalizedZone }
+
 interface PendingAutomaticAnalysisContext {
   analysisScope?: AnalysisScope;
   analysisBodyZone?: NormalizedZone;
@@ -278,6 +282,7 @@ function App() {
   // The default window only limits the older search. One the user set applies everywhere.
   const startWindowChosenRef = useRef(false);
   const [laneChoice, setLaneChoice] = useState<(LaneChoice & { frames: number }) | null>(null);
+  const [wallClocks, setWallClocks] = useState<{ clocks: SeenClock[]; estimate?: EstimatedClimbStart } | null>(null);
   const [laneConcern, setLaneConcern] = useState<string | null>(null);
   const [startSensitivity, setStartSensitivity] = useState<Sensitivity>("medium");
   const [startLightVisibility, setStartLightVisibility] = useState<"clear" | "blocked">("clear");
@@ -668,6 +673,7 @@ function App() {
     setStartSearchEnd(12);
     startWindowChosenRef.current = false;
     setLaneChoice(null);
+    setWallClocks(null);
     setLaneConcern(null);
     setStartSignalOffset(0);
     setFirstMovementOffset(0);
@@ -2124,7 +2130,7 @@ function App() {
   }
 
   /** Start beeps or horn plus a visible launch, for walls without a lane light. Null when it declines. */
-  async function estimateStart(video: HTMLVideoElement, signal: AbortSignal): Promise<{ detection: StartSignalDetectionResult; climber?: NormalizedZone } | null> {
+  async function estimateStart(video: HTMLVideoElement, signal: AbortSignal): Promise<EstimatedClimbStart | null> {
     const file = videoFileRef.current;
     if (!file || new URLSearchParams(location.search).get("timing") === "cues") return null;
     const startWindow = startWindowChosenRef.current
@@ -2143,12 +2149,34 @@ function App() {
     }
   }
 
+  /** Official times on wall clocks that stopped after this start. Never worth failing an analysis for. */
+  async function readWallClocks(start: number, signal: AbortSignal): Promise<SeenClock[]> {
+    const file = videoFileRef.current;
+    if (!file || Number(officialTotalTime) > 0) return [];
+    try {
+      const { analyzeWallClock } = await import("./lib/wallClock/analyzeWallClock");
+      return await analyzeWallClock(file, { start, signal, onProgress: fraction => setAutoAnalysisStatus(`Looking for a wall clock with your time: ${Math.round(fraction * 100)}/100…`) });
+    } catch (error) {
+      if (signal.aborted) throw new PoseAnalysisCancelledError();
+      console.warn("Wall clock could not be read", error);
+      return [];
+    }
+  }
+
+  /** The start and the official time are both known now, so the finish follows. With null, no clock was the user's. */
+  function takeWallClock(clock: SeenClock | null) {
+    if (!wallClocks || videoAnalysisRunning) return;
+    if (clock) setOfficialTotalTime(clock.seconds.toFixed(clock.decimals));
+    void runAutomaticAnalysis({ wallClock: clock, estimate: wallClocks.estimate });
+  }
+
   /** The user said which climb is theirs, so this one replaces whatever was there. */
   function takeLaneChoice(clock: LaneClock) {
     if (laneChoice && !videoAnalysisRunning) void runAutomaticAnalysis({ clock, frames: laneChoice.frames });
   }
 
-  async function runAutomaticAnalysis(picked?: { clock: LaneClock; frames: number }) {
+  async function runAutomaticAnalysis(choice?: { clock: LaneClock; frames: number } | { wallClock: SeenClock | null; estimate?: EstimatedClimbStart }) {
+    const picked = choice && "clock" in choice ? choice : undefined, onWall = choice && "wallClock" in choice ? choice : undefined;
     const video = videoRef.current;
     if (!video || !metadata?.metadataLoaded) {
       setAutoAnalysisStatus("Load a video and wait for its metadata first.");
@@ -2182,6 +2210,8 @@ function App() {
       setFinishStatus(finishStatus);
       setStartEvidenceStatus(startEvidenceStatus);
       setLaneConcern(laneConcern);
+      setWallClocks(wallClocks);
+      if (onWall) setOfficialTotalTime(officialTotalTime);
       setHold10SecondPass(hold10SecondPass);
       setSecondPassStatus(secondPassStatus);
       setTimestampReview(timestampReview);
@@ -2198,6 +2228,7 @@ function App() {
     let startReplacementCommitted = false;
     closeTimestampReview();
     setLaneChoice(null);
+    setWallClocks(null);
     setLaneConcern(null);
     const abortController = new AbortController();
     analysisRuns.automatic = abortController;
@@ -2219,7 +2250,7 @@ function App() {
       await runWithVideoRestore(
         video,
         async () => {
-          const measured = picked ? { decision: { kind: "accept" as const, clock: picked.clock }, frames: picked.frames }
+          const measured = onWall ? null : picked ? { decision: { kind: "accept" as const, clock: picked.clock }, frames: picked.frames }
             : await measureLaneClock(video, { start: ownStart, finish: ownFinish }, abortController.signal);
           if (abortController.signal.aborted) throw new PoseAnalysisCancelledError();
           const trustedBodyZone = zones.startBody && !zones.startBody.label.startsWith("Automatic lane") ? zones.startBody : undefined;
@@ -2267,17 +2298,34 @@ function App() {
             ? { rawTime: ownFinish, zone: zones.finishLight ?? zones.startLight, calibration: startLightCalibration, confidence: "Medium", accepted: true }
             : undefined;
           if (lane?.kind === "none" && lane.reason === OWN_TIMES_DISAGREE) setLaneConcern(OWN_TIMES_DISAGREE);
+          /** The finish on the wall clock the user picked, or a question about the clocks found. */
+          const wallFinish = async (start: number, estimate?: EstimatedClimbStart): Promise<AutomaticFinishOutcome | "ask" | undefined> => {
+            if (!onWall) {
+              const clocks = await readWallClocks(start, abortController.signal);
+              if (!clocks.length) return undefined;
+              setWallClocks({ clocks, estimate });
+              setAutoAnalysisStatus("The start is set. Choose your time from the wall clock to finish.");
+              return "ask";
+            }
+            if (!onWall.wallClock) return undefined;
+            const { seconds, decimals, seen } = onWall.wallClock, shown = seconds.toFixed(decimals), rawTime = roundTime(start + seconds);
+            acceptTimestamp("finishPad", rawTime, "Official total time", "Medium", { note: `The wall clock shows ${shown} s. It was read from the frame at ${seen.time.toFixed(2)} s and confirmed by you.` });
+            setFinishStatus(`Finish from the wall clock: ${shown} s after the start.`);
+            return { rawTime, zone: zones.finishLight ?? zones.startLight, calibration: startLightCalibration, confidence: "Medium", accepted: true };
+          };
           if (ownStart !== undefined) {
             // No lane light agrees, but the user already knows when the climb started.
             startReplacementCommitted = true;
             setAnalysisBuild(APP_BUILD);
+            const finish = keptFinish(ownStart) ?? await wallFinish(ownStart);
+            if (finish === "ask") return;
             await continueAutomaticAnalysisAfterStart(video, ownStart,
               { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight),
                 analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
-              "Automatically detected from your own start.", abortController.signal, undefined, keptFinish(ownStart));
+              "Automatically detected from your own start.", abortController.signal, undefined, finish);
             return;
           }
-          const estimate = await estimateStart(video, abortController.signal);
+          const estimate = onWall?.estimate ?? await estimateStart(video, abortController.signal);
           if (estimate) {
             const { detection: estimated, climber } = estimate;
             const acceptedStart = Math.max(0, roundTime(estimated.rawTime! + startSignalOffset));
@@ -2287,10 +2335,12 @@ function App() {
               { detectedRawTime: estimated.rawTime, offsetApplied: startSignalOffset, note: estimated.reason });
             setStartResult(estimated);
             setStartEvidenceStatus(estimated.reason);
+            const finish = keptFinish(acceptedStart) ?? await wallFinish(acceptedStart, estimate);
+            if (finish === "ask") return;
             await continueAutomaticAnalysisAfterStart(video, acceptedStart,
               { analysisScope: requestedScope, analysisBodyZone: resolveAnalysisBodyZone(trustedBodyZone, zones.startLight) ?? climber,
                 analysisLightZone: zones.startLight, analysisLightCalibration: startLightCalibration },
-              "Start estimated from the start sound.", abortController.signal, undefined, keptFinish(acceptedStart));
+              "Start estimated from the start sound.", abortController.signal, undefined, finish);
             return;
           }
           const laneNote = lane?.kind === "none" ? ` Lane light: ${lane.reason}` : "";
@@ -3496,6 +3546,7 @@ function App() {
     startWindowChosenRef.current = safeSettings.startSearchStart > 0 || safeSettings.startSearchEnd !== 12 &&
       Math.abs(safeSettings.startSearchEnd - (safeVideoMetadata?.duration ?? safeSettings.startSearchEnd)) > 0.01;
     setLaneChoice(null);
+    setWallClocks(null);
     setLaneConcern(null);
     setStartSensitivity(safeSettings.startSensitivity);
     setStartLightVisibility(safeSettings.startLightVisibility);
@@ -3808,6 +3859,7 @@ function App() {
     sessionName.trim() || metadata?.fileName?.replace(/\.[^/.]+$/, "") || "Untitled climb analysis",
     timestamps, zones.startBody, biomechanics.result?.createdAt, biomechanics.calibration, biomechanics.settings,
   ]);
+  const askingWallClock = Boolean(wallClocks) && !videoAnalysisRunning && calculatedClimbTime === null;
 
   // The time is shown the moment this run accepts it, while body tracking carries on.
   const tracking = autoAnalysisRunning && calculatedClimbTime !== null && finishResult?.detected === true &&
@@ -3859,7 +3911,9 @@ function App() {
         <div className="board-clock">
           {hasOpenAttempt ? <section id="results" className="run-summary" aria-live="polite">
             {laneChoice && !videoAnalysisRunning ? <LanePicker choice={laneChoice} onChoose={takeLaneChoice}
-              keptTime={calculatedClimbTime ?? undefined} onKeep={() => setLaneChoice(null)} /> : <div className="summary-primary-metric">
+              keptTime={calculatedClimbTime ?? undefined} onKeep={() => setLaneChoice(null)} />
+              : wallClocks && askingWallClock ? <WallClockPicker clocks={wallClocks.clocks} onChoose={takeWallClock}
+                onNone={() => takeWallClock(null)} /> : <div className="summary-primary-metric">
               <h2>{sessionName || "Climb time"}</h2>
               <TimerDigits value={calculatedClimbTime === null ? "0.000" : calculatedClimbTime.toFixed(3)}
                 tone={calculatedClimbTime === null || (autoAnalysisRunning && !tracking) ? "idle" : timingConfidence(acceptedStart, acceptedFinish) === "Low" ? "unsure" : "solid"} />
@@ -4030,7 +4084,7 @@ function App() {
         </div>}
 
         <div className="board-next">
-          {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && (!laneChoice || videoAnalysisRunning) && <NextStepCard
+          {(hasSelectedVideo || (hasOpenAttempt && calculatedClimbTime !== null)) && (!(laneChoice || askingWallClock) || videoAnalysisRunning) && <NextStepCard
             stage={!hasSelectedVideo ? "results" : !hasLoadedVideo ? "loading" : climberSetupRunning ? "preparing-climber" : tracking ? "tracking" : videoTaskRunning && (autoAnalysisRunning || calculatedClimbTime === null) ? "analyzing" : suggestedStartRawTime !== null || startReviewNeeded ? "review-start" : opposingFinishLanes ? "select-climber" : calculatedClimbTime !== null ? "results" : startSignalRaw !== null ? "review-finish" : "ready"}
             status={nextStepStatus && nextStepStatus !== autoAnalysisStatus ? nextStepStatus : undefined}
             suggestedStart={suggestedStartRawTime ?? undefined}
