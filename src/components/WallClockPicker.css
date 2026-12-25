@@ -1,0 +1,2 @@
+.wall-clock-picker canvas { max-width: 100%; height: clamp(56px, 6vw, 84px); object-fit: contain; object-position: left; }
+.wall-clock-picker > div > button > span:last-child { color: var(--accent); }
