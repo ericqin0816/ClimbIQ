@@ -27,7 +27,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".."), PARALLEL = 
 /** Frames come from a grid this fine, as ffmpeg gives them at a steady rate. */
 const PER_SECOND = 4;
 
-async function readClip({ file: path, start, clocks = [] }) {
+async function readClip({ file: path, set, start, clocks = [] }) {
   const file = join(ROOT, ".private-media", path), { duration } = await clipSize(file);
   // Without a labelled start, any that leaves the end of the clip to look at will do.
   const around = start ?? Math.max(0, duration - 44);
@@ -41,7 +41,7 @@ async function readClip({ file: path, start, clocks = [] }) {
     }
   };
   const { clocks: found, frames } = await searchWallClock(framesAt, { start: start ?? -Infinity, end: duration, around });
-  return { name: basename(path), clocks, offered: found.map(({ seconds, decimals, readings }) => ({ time: seconds.toFixed(decimals), readings })), frames, seconds: deciding / 1000 };
+  return { name: basename(path), set, clocks, offered: found.map(({ seconds, decimals, readings }) => ({ time: seconds.toFixed(decimals), readings })), frames, seconds: deciding / 1000 };
 }
 
 async function main() {
@@ -58,16 +58,17 @@ async function main() {
   for (const worker of workers) worker.terminate();
   // 7.74 for a clock that shows 7.741 is right as far as it goes.
   const same = (a, b) => Math.abs(Number(a) - Number(b)) < 0.005;
-  let read = 0, labelled = 0, others = 0;
-  for (const { name, clocks, offered, frames, seconds } of rows) {
+  const totals = {};
+  for (const { name, set, clocks, offered, frames, seconds } of rows) {
     const hit = offered.some(({ time }) => clocks.some(clock => same(clock, time)));
-    if (clocks.length) labelled++;
-    if (hit) read++;
+    const total = totals[set] ??= { read: 0, labelled: 0, others: 0 };
+    if (clocks.length) total.labelled++;
+    if (hit) total.read++;
     const wrong = offered.filter(({ time }) => !clocks.some(clock => same(clock, time)));
-    others += wrong.length;
+    total.others += wrong.length;
     console.log(name.padEnd(28), (clocks.join(" / ") || "no clock labelled").padEnd(18), (clocks.length ? hit ? "read" : "missed" : "").padEnd(7), offered.map(({ time, readings }) => `${time} in ${readings}`).join(", ").padEnd(30), `${frames} frames, ${seconds.toFixed(1)} s`);
   }
-  console.log(`\n${read} of ${labelled} labelled clocks read; ${others} other times offered.`);
+  for (const [set, { read, labelled, others }] of Object.entries(totals)) console.log(`${set}: ${read} of ${labelled} clips with a labelled clock read; ${others} other times offered.`);
 }
 
 if (isMainThread) await main();
