@@ -7,6 +7,8 @@ export interface Ascent {
   points: { time: number; frame: number; x: number; y: number; energy: number }[];
   /** Net height gained while something was really moving there, in body heights. */
   climbed: number;
+  /** The height of this body, in cells. */
+  height: number;
 }
 
 export interface Scene {
@@ -79,9 +81,9 @@ function difference({ columns, rows, rgb }: FrameGrid, [a, b, c, d]: Affine, fra
   return out;
 }
 
-/** The strongest separate ascents inside one shot, best first. */
-export function trackClimbers(scene: Scene, shot: { from: number; to: number }, limit: number): Ascent[] {
-  const { grid, camera } = scene, { columns, rows, times } = grid;
+/** The strongest separate ascents inside one shot, best first. `size` is how many times larger than usual the climber looks. */
+export function trackClimbers(scene: Scene, shot: { from: number; to: number }, limit: number, size = 1): Ascent[] {
+  const { grid, camera } = scene, { columns, rows, times } = grid, cell = 2 * size;
   const frames: number[] = [];
   for (let time = times[shot.from]; time <= times[shot.to]; time += STEP_SECONDS) {
     const frame = Math.min(shot.to, Math.max(shot.from, nearestFrame(times, time)));
@@ -93,18 +95,18 @@ export function trackClimbers(scene: Scene, shot: { from: number; to: number }, 
     const [wx, wy] = place(camera, frame, x, y);
     left = Math.min(left, wx); right = Math.max(right, wx); top = Math.min(top, wy); bottom = Math.max(bottom, wy);
   }
-  const width = Math.ceil((right - left) / 2) + 1, height = Math.ceil((bottom - top) / 2) + 1;
+  const width = Math.ceil((right - left) / cell) + 1, height = Math.ceil((bottom - top) / cell) + 1;
   if (width * height > 200_000) return [];
   const tall = Math.max(3, Math.round(bodyHeight(grid) / 2)), wide = Math.max(2, Math.round(tall * 0.6));
-  const canvas = { left, top, width, height, bodyWidth: wide, bodyHeight: tall };
+  const canvas = { left, top, cell, width, height, bodyWidth: wide, bodyHeight: tall };
   const layers = frames.map(frame => energyLayer(scene, frame, shot, canvas));
   const found: Ascent[] = [];
   for (let round = 0; round < limit; round++) {
     const ascent = strongestAscent(layers, canvas, frames.map(frame => times[frame]));
     if (!ascent) break;
     found.push({
-      climbed: ascent.score / tall,
-      points: ascent.path.map(({ step, x, y, energy }) => ({ time: times[frames[step]], frame: frames[step], x: x * 2 + left, y: y * 2 + top, energy })),
+      climbed: ascent.score / tall, height: bodyHeight(grid) * size,
+      points: ascent.path.map(({ step, x, y, energy }) => ({ time: times[frames[step]], frame: frames[step], x: x * cell + left, y: y * cell + top, energy })),
     });
     // Rub this climber out before looking for the next one.
     for (const { step, x, y } of ascent.path) for (let row = Math.max(0, y - tall * 2); row <= Math.min(height - 1, y + tall * 2); row++) {
@@ -119,17 +121,23 @@ function place({ toFirst }: CameraPath, frame: number, x: number, y: number): [n
   return [a * x - b * y + c, b * x + a * y + d];
 }
 
+/** Where a spot on the wall is in the picture of one frame. */
+export function seenFrom({ toFirst }: CameraPath, frame: number, x: number, y: number): [number, number] {
+  const [a, b, c, d] = toFirst.subarray(frame * 4, frame * 4 + 4), size = a * a + b * b;
+  return [(a * (x - c) + b * (y - d)) / size, (a * (y - d) - b * (x - c)) / size];
+}
+
 interface Layer { energy: Float32Array; x0: number; x1: number; y0: number; y1: number }
-interface Canvas { left: number; top: number; width: number; height: number; bodyWidth: number; bodyHeight: number }
+interface Canvas { left: number; top: number; cell: number; width: number; height: number; bodyWidth: number; bodyHeight: number }
 
 /** 0-1 per canvas cell: how much of a body-sized box around it is passing by. */
 function energyLayer(scene: Scene, frame: number, shot: { from: number; to: number }, canvas: Canvas): Layer {
-  const { columns, rows } = scene.grid, { left, top, width, height, bodyWidth, bodyHeight } = canvas;
+  const { columns, rows } = scene.grid, { left, top, cell, width, height, bodyWidth, bodyHeight } = canvas;
   const cells = passing(scene, frame, shot, [0.45, 0.9]), sums = new Float32Array((width + 1) * (height + 1));
   const [a, b, c, d] = scene.camera.toFirst.subarray(frame * 4, frame * 4 + 4);
   const painted = new Float32Array(width * height), hits = new Uint8Array(width * height);
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
-    const at = Math.round((b * column + a * row + d - top) / 2) * width + Math.round((a * column - b * row + c - left) / 2);
+    const at = Math.round((b * column + a * row + d - top) / cell) * width + Math.round((a * column - b * row + c - left) / cell);
     if (at < 0 || at >= painted.length) continue;
     painted[at] += Math.min(1, Math.max(0, cells[row * columns + column] - 4) / 16);
     hits[at]++;
@@ -145,8 +153,8 @@ function energyLayer(scene: Scene, frame: number, shot: { from: number; to: numb
   };
   const energy = new Float32Array(width * height), aside = bodyWidth * 2 + 1, reach = Math.floor(bodyWidth / 2), tall = Math.floor(bodyHeight / 2);
   const corners = [[0, 0], [columns, 0], [0, rows], [columns, rows]].map(([x, y]) => place(scene.camera, frame, x, y));
-  const x0 = clamp(Math.floor((Math.min(...corners.map(([x]) => x)) - left) / 2), width), x1 = clamp(Math.ceil((Math.max(...corners.map(([x]) => x)) - left) / 2), width);
-  const y0 = clamp(Math.floor((Math.min(...corners.map(([, y]) => y)) - top) / 2), height), y1 = clamp(Math.ceil((Math.max(...corners.map(([, y]) => y)) - top) / 2), height);
+  const x0 = clamp(Math.floor((Math.min(...corners.map(([x]) => x)) - left) / cell), width), x1 = clamp(Math.ceil((Math.max(...corners.map(([x]) => x)) - left) / cell), width);
+  const y0 = clamp(Math.floor((Math.min(...corners.map(([, y]) => y)) - top) / cell), height), y1 = clamp(Math.ceil((Math.max(...corners.map(([, y]) => y)) - top) / cell), height);
   for (let row = y0; row < y1; row++) for (let column = x0; column < x1; column++) {
     // A climber is a small moving thing with a still wall beside it. A passer-by
     // close to the camera, a light change or a shaken phone moves everything.
