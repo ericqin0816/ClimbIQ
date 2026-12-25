@@ -2,14 +2,15 @@ import { STRIP_HEIGHT } from "./cropClock";
 import { READERS, type ReaderLayer } from "./readerWeights";
 
 /**
- * Two very small neural networks read seven-segment digits from one strip.
- * They were trained only on drawn clocks and on strips from videos without one,
- * so the real clocks used to check them were new to them. They slip on
- * different digits, so together they know more than either does.
+ * Two small neural networks look at one strip. The first is quick and only says
+ * whether there may be a clock at all, as most strips hold none. The second is
+ * larger and reads the digits. They learned from drawn clocks, from clocks in
+ * public climbing videos and from strips without one. The clips that check them
+ * in scripts/wall-clock-benchmark.mjs come from other channels.
  */
 
 export interface DigitReading {
-  /** Digits, dots and colons, left to right, as each network reads them. */
+  /** Digits, dots and colons, left to right. */
   texts: string[];
   /** 0-1: how likely the strip shows exactly these digits, whatever its marks. */
   chance(digits: string): number;
@@ -18,8 +19,8 @@ export interface DigitReading {
 const CHARACTERS = "0123456789.:";
 /** Empty columns after the strip, as in training. */
 const PADDING = 8;
-/** Most strips are no clock. The first network drops them when no column looks at least this much like a character. */
-const SOMETHING = 0.15;
+/** The first network drops a strip when no column looks at least this much like a character. */
+const SOMETHING = 0.3;
 
 interface Layer { inputs: number; outputs: number; kernel: [number, number]; pad: [number, number]; pool?: [number, number]; relu: boolean; weights: Float32Array; bias: Float32Array }
 let networks: Layer[][] | undefined;
@@ -122,15 +123,13 @@ export function readDigits({ planes, columns }: { planes: Float32Array; columns:
   for (let plane = 0; plane < 2; plane++) for (let row = 0; row < STRIP_HEIGHT; row++) {
     padded.set(planes.subarray(plane * size + row * columns, plane * size + (row + 1) * columns), (plane * STRIP_HEIGHT + row) * width);
   }
-  const strip: Tensor = { channels: 2, height: STRIP_HEIGHT, width, data: padded }, looks: Tensor[] = [];
-  for (const network of networks) {
-    looks.push(look(network, strip));
-    if (looks.length === 1 && looks[0].data.subarray(0, looks[0].width).every(nothing => nothing > 1 - SOMETHING)) return null;
-  }
-  const texts = looks.map(spell), known = new Map<string, number>();
-  if (!texts.some(Boolean)) return null;
-  return { texts, chance(digits) {
-    if (!known.has(digits)) known.set(digits, looks.reduce((sum, seen) => sum + chanceOf(digits, seen), 0) / looks.length);
+  const strip: Tensor = { channels: 2, height: STRIP_HEIGHT, width, data: padded }, [gate, reader] = networks;
+  const glance = look(gate, strip);
+  if (glance.data.subarray(0, glance.width).every(nothing => nothing > 1 - SOMETHING)) return null;
+  const seen = look(reader, strip), text = spell(seen), known = new Map<string, number>();
+  if (!text) return null;
+  return { texts: [text], chance(digits) {
+    if (!known.has(digits)) known.set(digits, chanceOf(digits, seen));
     return known.get(digits)!;
   } };
 }
