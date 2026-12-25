@@ -20,6 +20,8 @@ const DIGIT_SHARES = [0.0075, 0.011, 0.016, 0.024, 0.036, 0.054, 0.08];
 /** Pixels a digit is tall once the picture is scaled for it. */
 const TALL = 8;
 const MOST_BOXES = 40;
+/** Longest row of digits, in digit heights. Of 00:00:05.273 only the end matters, so a longer row keeps this much of it. */
+const LONGEST = 7, WRITTEN_OUT = 12, KEPT = 5.2;
 
 export function findClockBoxes(picture: Picture): ClockBox[] {
   const found: ClockBox[] = [];
@@ -131,8 +133,10 @@ function rows(signal: Int16Array, width: number, height: number, scale: number):
       const u = x * cos + (y - cy) * sin, v = (y - cy) * cos - x * sin;
       u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
     }
-    const long = u1 - u0 + 1, tall = v1 - v0 + 1;
-    if (tall < TALL * 0.6 || tall > TALL * 1.7 || long < tall * 1.2 || long > tall * 7) continue;
+    const tall = v1 - v0 + 1;
+    let long = u1 - u0 + 1;
+    if (tall < TALL * 0.6 || tall > TALL * 1.7 || long < tall * 1.2 || long > tall * WRITTEN_OUT) continue;
+    if (long > tall * LONGEST) { long = tall * KEPT; u0 = u1 + 1 - long; }
     const u = (u0 + u1) / 2, v = (v0 + v1) / 2;
     boxes.push({ x: (cx + u * cos - v * sin + 0.5) * scale, y: (cy + u * sin + v * cos + 0.5) * scale, width: long * scale, height: tall * scale, angle, strength: piece.power / count });
   }

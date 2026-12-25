@@ -15,6 +15,13 @@ describe("findClockBoxes", () => {
     }
   });
 
+  it("keeps the end of a timer that writes out the hours", () => {
+    const tall = 24, boxes = findClockBoxes(drawClock("00:00:06.658", { tall }));
+    // Nine digits of 0.75 heights and three marks of 0.16 heights: the last digit ends near here.
+    const end = 200 + tall * (8 * 0.75 + 0.55 + 3 * 0.16);
+    expect(boxes.some(({ x, width, height }) => Math.abs(x + width / 2 - end) < tall * 0.5 && width < height * 6 && width > height * 4)).toBe(true);
+  });
+
   it("finds nothing on an empty wall", () => {
     expect(findClockBoxes({ width: 640, height: 360, rgb: new Uint8Array(640 * 360 * 3).fill(150) })).toEqual([]);
   });
