@@ -14,6 +14,12 @@ const SIZES = [1, 2, 3];
 const UNMISTAKABLE = 0.9;
 /** Nobody starts again this soon after launching. A sound in between is the crowd. */
 const SHORTEST_CLIMB = 8;
+/**
+ * Body heights gained before the sound times how clearly that was seen. Swaying and
+ * reaching for the first holds stayed below 3.5 at 29 true starts; a climb that
+ * was already going for 2.6 seconds mostly scored more than 4.5.
+ */
+const UNDERWAY = 4.2;
 /** Sound reaches the phone late, and recordings run it a little behind the picture. */
 const SOUND_DELAY = 0.03;
 /** The largest error on labelled clips was 0.06 s. */
@@ -67,6 +73,9 @@ function launchAfter(scene: Scene, tone: StartTone): Launch | { doubt: string } 
   if (!whole || (whole.from > 0 && tone.time - times[whole.from] < 2.5) || (whole.to < last && times[whole.to] - tone.time < 5)) {
     return { doubt: "The picture cuts to another view around the start sound, so the two may not belong together." };
   }
+  if (underway(scene, { from: Math.max(whole.from, nearestFrame(times, tone.time - SECONDS_BEFORE)), to: frame })) {
+    return { doubt: "Somebody was already climbing at the start sound, so the sound and the picture may not belong together." };
+  }
   const shot = { from: Math.max(whole.from, nearestFrame(times, tone.time - 2)), to: Math.min(whole.to, nearestFrame(times, tone.time + SECONDS_AFTER)) };
   const everyone = SIZES.flatMap(size => trackClimbers(scene, shot, size === 1 ? 5 : 3, size)).filter(({ climbed }) => climbed >= 3);
   const launches = everyone.filter(ascent => {
@@ -77,6 +86,12 @@ function launchAfter(scene: Scene, tone: StartTone): Launch | { doubt: string } 
   if (!launches.length) return { doubt: "A start sound was heard, but nobody could be seen leaving the ground right after it." };
   // The size that fits the climber stands out most.
   return { climber: launches.reduce((best, some) => clearness(some) > clearness(best) ? some : best), everyone };
+}
+
+/** Somebody was going up, about until the end of this part. */
+function underway(scene: Scene, before: Scene["shots"][number]): boolean {
+  const end = scene.grid.times[before.to];
+  return trackClimbers(scene, before, 2, 2).some(ascent => ascent.climbed * clearness(ascent) >= UNDERWAY && end - ascent.points[ascent.points.length - 1].time < 1.2);
 }
 
 /** Height gained up to a moment and in the 2.5 seconds after it, in body heights. */
