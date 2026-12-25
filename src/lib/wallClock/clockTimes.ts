@@ -24,6 +24,8 @@ export interface StoppedClock {
   seen: Pick<ClockReading, "time" | "x" | "y" | "width" | "height">;
   /** Frames that clearly agree. */
   readings: number;
+  /** A dot, a colon or a leading zero was seen, as clocks have and logos seldom do. */
+  clocklike: boolean;
 }
 
 /** Shortest and longest climb worth believing. */
@@ -48,7 +50,7 @@ export function clockSeconds(text: string): { seconds: number; decimals: number 
     whole = whole.slice(-2);
   }
   // 2024 on a banner is a year. A clock at exactly 7.00 is rare, one half hidden or still being set is not.
-  if (/^20[1-3]\d$/.test(cleaned) || !Number(part)) return null;
+  if (/^0?20[1-3]\d$/.test(cleaned) || !Number(part)) return null;
   const seconds = Number(`${whole}.${part}`);
   return seconds >= SHORTEST && seconds < LONGEST ? { seconds, decimals: part.length } : null;
 }
@@ -68,12 +70,17 @@ function lostDecimals(digits: string, minutes: boolean): 2 | 3 {
 const CLEAR = 0.2;
 /** Clear frames, the sum of all chances, and how long the digits stood still, for a time to be offered. */
 const LEAST_FRAMES = 2, LEAST_CHANCE = 0.9, LEAST_SECONDS = 0.45;
+/** Or fewer seconds with more looks: a running clock changes from frame to frame. */
+const BLINK_FRAMES = 3, BLINK_SECONDS = 0.2;
 
 /** A dot, a colon or a zero in front: a clock writes 6.36 or 0636, a logo or a phone number seldom does. */
 const CLOCKLIKE = /[.:]|^0/;
 
 /** Nobody wants to look through more. */
 const MOST_OFFERS = 3;
+
+/** How sure the full digits must be next to the cut ones. The edge of the case can look like a 1: 16.36 for 6.36. */
+const WHOLE = 0.25;
 
 interface Candidate { seconds: number; decimals: number; digits: string; score: number; clocklike: boolean; clear: Map<number, ClockReading> }
 
@@ -99,9 +106,9 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
     candidates.set(key!, { ...value, digits, clocklike, score: [...best.values()].reduce((sum, { chance }) => sum + chance, 0),
       clear: new Map([...best].filter(([, { chance }]) => chance >= CLEAR).map(([time, { reading }]) => [time, reading])) });
   }
-  // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. Two clear looks at all of them are enough to know better.
+  // A digit at the edge is easily missed: 7.74 for 7.741, or 4.32 for 14.32. A few clear looks at all of them are enough to know better.
   for (const full of candidates.values()) for (const [key, cut] of candidates) {
-    if (full.clear.size < LEAST_FRAMES || full.digits.length !== cut.digits.length + 1 || !(full.digits.startsWith(cut.digits) || full.digits.endsWith(cut.digits))) continue;
+    if (full.clear.size < LEAST_FRAMES || full.score < cut.score * WHOLE || full.digits.length !== cut.digits.length + 1 || !(full.digits.startsWith(cut.digits) || full.digits.endsWith(cut.digits))) continue;
     full.score += cut.score;
     full.clocklike ||= cut.clocklike;
     full.clear = new Map([...cut.clear, ...full.clear]);
@@ -110,15 +117,16 @@ export function stoppedClocks(readings: ClockReading[], start = -Infinity): Stop
   const found: Candidate[] = [];
   for (const candidate of [...candidates.values()].sort((a, b) => b.score - a.score)) {
     const times = [...candidate.clear.keys()];
-    if (times.length < LEAST_FRAMES || candidate.score < LEAST_CHANCE || Math.max(...times) - Math.min(...times) < LEAST_SECONDS) continue;
+    const still = Math.max(...times) - Math.min(...times);
+    if (times.length < LEAST_FRAMES || candidate.score < LEAST_CHANCE || !(still >= LEAST_SECONDS || (still >= BLINK_SECONDS && times.length >= BLINK_FRAMES))) continue;
     // One digit off is the same clock misread, unless both were seen at once in different places.
     if (found.some(other => shifted(other.digits, candidate.digits) || (alike(other.digits, candidate.digits) && !apart(other, candidate)))) continue;
     found.push(candidate);
   }
   found.sort((a, b) => Number(b.clocklike) - Number(a.clocklike));
-  return found.slice(0, MOST_OFFERS).map(({ seconds, decimals, digits, clear }) => {
+  return found.slice(0, MOST_OFFERS).map(({ seconds, decimals, digits, clear, clocklike }) => {
     const clearest = [...clear.values()].reduce((best, reading) => reading.chance(digits) * reading.height > best.chance(digits) * best.height ? reading : best);
-    return { seconds, decimals, readings: clear.size, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
+    return { seconds, decimals, readings: clear.size, clocklike, seen: { time: clearest.time, x: clearest.x, y: clearest.y, width: clearest.width, height: clearest.height } };
   });
 }
 

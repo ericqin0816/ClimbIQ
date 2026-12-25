@@ -18,7 +18,9 @@ describe("clockSeconds", () => {
 describe("stoppedClocks", () => {
   it("needs the same time again and again", () => {
     expect(stoppedClocks(seen("6.36", [12]))).toEqual([]);
-    expect(stoppedClocks(seen("6.36", [12, 12.2, 12.4]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.25]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.05, 12.1]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.125, 12.25]))).toHaveLength(1);
     expect(stoppedClocks(seen("6.36", [12, 12.5], 0.3))).toEqual([]);
     expect(stoppedClocks(seen("6.36", [12, 12.5, 13, 13.5]))).toMatchObject([{ seconds: 6.36, decimals: 2, readings: 4 }]);
   });
