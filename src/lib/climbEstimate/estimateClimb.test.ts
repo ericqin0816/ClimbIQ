@@ -59,19 +59,17 @@ describe("startSounds", () => {
 });
 
 describe("estimateClimb", () => {
-  it("accepts a tone followed by a launch, from a still or a moving camera", () => {
-    for (const pan of [() => 0, (time: number) => Math.max(0, time - 5) * 5]) {
-      const { start, reason } = estimateClimb(wall({ climb: [from(5.2)], pan }), [tone(5, 0.7)]);
-      expect(start).toEqual({ time: expect.closeTo(4.97, 5), plusOrMinus: 0.08, confidence: "Medium", cue: "beeps", climber: expect.anything() });
-      // The climber is drawn at column 30 of 96 with their feet near the bottom.
-      const { x1, x2, y1, y2 } = start!.climber!;
-      expect(x1).toBeLessThan(30 / 96);
-      expect(x2).toBeGreaterThan(30 / 96);
-      expect(x2 - x1).toBeLessThan(0.3);
-      expect(y1).toBeLessThan(0.9);
-      expect(y2).toBeGreaterThan(0.9);
-      expect(reason).toMatch(/third start beep/);
-    }
+  it.each([["a still", () => 0], ["a moving", (time: number) => Math.max(0, time - 5) * 5]])("accepts a tone followed by a launch, from %s camera", (_, pan) => {
+    const { start, reason } = estimateClimb(wall({ climb: [from(5.2)], pan }), [tone(5, 0.7)]);
+    expect(start).toEqual({ time: expect.closeTo(4.97, 5), plusOrMinus: 0.08, confidence: "Medium", cue: "beeps", climber: expect.anything() });
+    // The climber is drawn at column 30 of 96 with their feet near the bottom.
+    const { x1, x2, y1, y2 } = start!.climber!;
+    expect(x1).toBeLessThan(30 / 96);
+    expect(x2).toBeGreaterThan(30 / 96);
+    expect(x2 - x1).toBeLessThan(0.3);
+    expect(y1).toBeLessThan(0.9);
+    expect(y2).toBeGreaterThan(0.9);
+    expect(reason).toMatch(/third start beep/);
   });
 
   it("accepts climbers close to the camera, who stretch before they launch", () => {
@@ -87,21 +85,41 @@ describe("estimateClimb", () => {
     expect(start?.climber).toBeUndefined();
   });
 
-  it("declines when nobody climbs, or the climb began long before the sound", () => {
+  // Every video gets its own test. Together they take longer than one test may on a slow machine.
+  it("declines when nobody climbs", () => {
     expect(estimateClimb(wall(), [tone(5)])).toEqual({ start: null, reason: expect.stringMatching(/nobody could be seen/) });
+  });
+
+  it("declines when the climb began long before the sound", () => {
     expect(estimateClimb(wall({ climb: [from(1)] }), [tone(5, 0.7)]).start).toBeNull();
+  });
+
+  it("declines when the climb began long after the sound", () => {
     expect(estimateClimb(wall({ climb: [from(12, 3)] }), [tone(5)]).start).toBeNull();
   });
 
-  it("declines edited footage, a video that ends too soon, several climbs and no sound", () => {
+  it("declines edited footage", () => {
     expect(estimateClimb(wall({ climb: [from(5.2)], cutAt: 7 }), [tone(5)]).reason).toMatch(/cuts to another view/);
+  });
+
+  it("declines a video that ends too soon", () => {
     expect(estimateClimb(wall({ seconds: 7, climb: [from(5.2)] }), [tone(5)]).reason).toMatch(/ends too soon/);
+  });
+
+  it("declines several climbs", () => {
     const twice = (time: number) => time < 9 ? from(3.2, 5)(time) : from(10.2, 5)(time);
     expect(estimateClimb(wall({ seconds: 18, climb: [twice] }), [tone(3), tone(10)]).reason).toMatch(/more than one climb start/);
-    // The second sound is just as clear, though nobody is seen leaving after it.
+  });
+
+  it("declines a second sound just as clear, though nobody is seen leaving after it", () => {
     expect(estimateClimb(wall({ seconds: 20, climb: [from(3.2, 5)] }), [tone(3), tone(14, 0.95)]).reason).toMatch(/more than one climb start/);
-    // A cheer during the climb is no second start.
+  });
+
+  it("does not take a cheer during the climb for a second start", () => {
     expect(estimateClimb(wall({ seconds: 20, climb: [from(3.2, 5)] }), [tone(3), tone(9, 0.95)]).start?.time).toBeCloseTo(2.97);
+  });
+
+  it("declines without a start sound", () => {
     expect(estimateClimb(wall({ seconds: 3 }), [])).toEqual({ start: null, reason: NO_START_SOUND });
   });
 
