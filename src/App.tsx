@@ -2152,7 +2152,7 @@ function App() {
   /** Official times on wall clocks that stopped after this start. Never worth failing an analysis for. */
   async function readWallClocks(start: number, signal: AbortSignal): Promise<SeenClock[]> {
     const file = videoFileRef.current;
-    if (!file || Number(officialTotalTime) > 0) return [];
+    if (!file || Number(officialTotalTime) > 0 || new URLSearchParams(location.search).get("timing") === "cues") return [];
     try {
       const { analyzeWallClock } = await import("./lib/wallClock/analyzeWallClock");
       return await analyzeWallClock(file, { start, signal, onProgress: fraction => setAutoAnalysisStatus(`Looking for a wall clock with your time: ${Math.round(fraction * 100)}/100…`) });
