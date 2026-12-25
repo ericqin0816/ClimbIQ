@@ -10,12 +10,14 @@ import sys
 from multiprocessing import Pool
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
 HEIGHT, WIDTH = 24, 112  # STRIP_HEIGHT and STRIP_WIDTH in cropClock.ts
-WORKERS = 6
+WORKERS = 7
 SEGMENTS = {'0': 'abcdef', '1': 'bc', '2': 'abged', '3': 'abgcd', '4': 'fgbc', '5': 'afgcd', '6': 'afgedc', '7': 'abc', '8': 'abcdefg', '9': 'abcdfg'}
 FONTS = ["arial.ttf", "arialbd.ttf", "impact.ttf", "verdana.ttf", "calibrib.ttf", "tahoma.ttf", "consola.ttf", "georgia.ttf", "segoeui.ttf", "trebucbd.ttf"]
+# Digits as television graphics and dot-matrix panels write them.
+DIGIT_FONTS = ["arialbd.ttf", "bahnschrift.ttf", "tahomabd.ttf", "verdanab.ttf", "seguisb.ttf", "segoeuib.ttf", "calibrib.ttf", "consolab.ttf", "lucon.ttf", "trebucbd.ttf", "framd.ttf", "impact.ttf", "arial.ttf", "micross.ttf"]
 backgrounds = None
 rnd, uni = random.random, random.uniform
 
@@ -32,7 +34,8 @@ def clock_text():
     if r < .44: return f'{long}:{digits(2)}'
     if r < .58: return f'0:{long}.{digits(random.choice([2, 2, 3, 1]))}'
     if r < .66: return f'00:{long}.{digits(random.choice([2, 3, 1]))}'
-    if r < .72: return f'0:{long}:{digits(2)}'
+    if r < .70: return f'0:{long}:{digits(2)}'
+    if r < .74: return f'{long} {digits(2)}'  # the dots between them are off, or too weak to see
     if r < .80: return f'{short}.{digits(random.choice([1, 3]))}'
     if r < .86: return f'{long}{random.choice(".:")}{digits(random.choice([1, 3]))}'
     if r < .94: return digits(random.randint(1, 5))
@@ -47,6 +50,33 @@ def segment(name, w, h, t, g):
             'b': lambda: down(w - t / 2, 0, h / 2), 'e': lambda: down(t / 2, h / 2, h), 'c': lambda: down(w - t / 2, h / 2, h)}[name]()
 
 
+def dotted(mask, pitch, size):
+    """The same light, made of round lamps."""
+    big, step = Image.new('L', mask.size), max(3, pitch)
+    draw = ImageDraw.Draw(big)
+    for row in range(int(mask.height / step) + 1):
+        for column in range(int(mask.width / step) + 1):
+            x, y = column * step, row * step
+            draw.ellipse([x, y, x + step * size, y + step * size], fill=255)
+    return ImageChops.multiply(mask, big)
+
+
+def written(text, h, panel):
+    """Digits in an ordinary font h tall, squeezed or stretched a little. On a panel they are made of a few coarse lamps."""
+    font = ImageFont.truetype(random.choice(DIGIT_FONTS), 80)
+    x0, y0, x1, y1 = font.getbbox('0')
+    tall, room = y1 - y0, font.getlength(text)
+    image = Image.new('L', (int(room) + 24, tall + 24))
+    ImageDraw.Draw(image).text((12, 12 - y0), text, fill=255, font=font)
+    image = image.crop((4, 6, image.width - 4, image.height - 6))
+    scale = h / tall
+    size = (max(8, int(image.width * scale * uni(.7, 1.15))), int(image.height * scale))
+    if not panel: return image.resize(size, Image.BILINEAR)
+    rows = random.randint(8, 16)
+    coarse = image.resize((max(6, int(rows * size[0] / size[1])), rows), Image.BOX).point(lambda v: 255 if v > 105 else 0)
+    return dotted(coarse.resize(size, Image.NEAREST), size[1] / rows, uni(.7, 1.1))
+
+
 def light_colour():
     r = rnd()
     if r < .62: colour = [255, uni(0, 60), uni(0, 60)]
@@ -56,10 +86,20 @@ def light_colour():
     return np.array(colour) * uni(.35, 1)
 
 
+def clearness(strip, light):
+    """0-1: how well the light can still be seen in either plane, around the digits."""
+    rows, columns = np.where(light > 90)
+    if not len(rows): return 0
+    around = np.s_[max(0, rows.min() - 3):rows.max() + 4, max(0, columns.min() - 3):columns.max() + 4]
+    return max(abs(np.corrcoef(plane[around].ravel(), light[around].ravel())[0, 1]) if plane[around].std() > 1 else 0 for plane in strip)
+
+
 def sample():
     """One strip as cropClock makes it: two planes, how many columns are used, and what it says. None when it does not fit."""
     h = 64.0
-    text, words = clock_text(), rnd() < .06
+    text, words = clock_text(), rnd() < .05
+    style = rnd()
+    lettering = None if words or style > .26 else written(text.replace(' ', ':'), h, style > .17)
     w = h * uni(.44, .72)
     t = h * (uni(.09, .2) if rnd() < .75 else uni(.18, .27))
     g, slant = h * uni(-.03, .02), uni(0, .26) if rnd() < .7 else 0
@@ -67,23 +107,27 @@ def sample():
     dot, dots_lit, dot_shift = h * uni(.10, .24), rnd() < .9, uni(0, .8)
     x, items = 0, []
     for letter in text:
-        if letter in '.:':
+        if letter == ' ': x += w * uni(.25, 1)
+        elif letter in '.:':
             if dots_lit: items.append((letter, x + space * (dot_shift - .5)))
             x += dot * .9
         else:
             items.append((letter, x))
             x += w + space
-    label = ''.join(letter for letter in text if dots_lit or letter not in '.:')
-    left, right = [h * (uni(.12, .8) if rnd() < .8 else uni(.5, 3)) for _ in range(2)]
-    above, below = [h * (uni(.03, .5) if rnd() < .75 else uni(.3, 1.1)) for _ in range(2)]
+    label = ''.join(letter for letter in text if dots_lit or letter not in '.:').replace(' ', '')
+    side = lambda: h * (uni(-.06, .15) if rnd() < .2 else uni(.12, .8) if rnd() < .8 else uni(.5, 3))  # the box finder often cuts close
+    left, right = side(), side()
+    above, below = [h * (uni(-.04, .5) if rnd() < .75 else uni(.3, 1.1)) for _ in range(2)]
+    if lettering: x, slant, space, label = lettering.width, 0, 0, text.replace(' ', ':')
     wide, tall = int(x - space + slant * h + left + right), int(h + above + below)
 
     lit, unlit = Image.new('L', (wide, tall)), Image.new('L', (wide, tall))
     on, off = ImageDraw.Draw(lit), ImageDraw.Draw(unlit)
     place = lambda px, py, x: (left + x + px + slant * (h - py), above + py)
-    if words:  # writing on a wall is not a clock
+    if lettering: lit.paste(lettering, (int(left), int(above - (lettering.height - h) / 2)))
+    elif words:  # writing on a wall is not a clock
         font = ImageFont.truetype(random.choice(FONTS), int(h * uni(.9, 1.25)))
-        on.text((left, above - h * .2), ''.join(random.choice('ABCDEFGHIKLMNOPRSTUVWXYZabdeghiknorstu0123456789 ') for _ in range(random.randint(2, 9))), fill=255, font=font)
+        on.text((left, above - h * .2), ''.join(random.choice('ABCDEFGHIKLMNOPRSTUVWXYZabdeghiknorstu ') for _ in range(random.randint(2, 9))), fill=255, font=font)
         label = ''
     else:
         for letter, x in items:
@@ -94,6 +138,7 @@ def sample():
             else:
                 for name in 'abcdefg':
                     (on if name in SEGMENTS[letter] else off).polygon([place(px, py, x) for px, py in segment(name, w, h, t, g)], fill=255)
+        if rnd() < .1: lit = dotted(lit, t * uni(.55, 1), uni(.7, 1.05))
     lit_part, unlit_part = [np.asarray(image, np.float32)[..., None] / 255 for image in (lit, unlit)]
 
     colour, shape = light_colour(), lit_part.shape
@@ -124,13 +169,14 @@ def sample():
         a = uni(0, wide)
         ImageDraw.Draw(image).line([a, 0, a + uni(-40, 40), tall], fill=tuple(int(v) for v in np.random.uniform(20, 230, 3)), width=random.randint(2, 7))
     off_by = lambda: random.gauss(0, .05 * h)
-    image = image.transform((wide, tall), Image.QUAD, [off_by(), off_by(), off_by(), tall + off_by(), wide + off_by(), tall + off_by(), wide + off_by(), off_by()], Image.BILINEAR)
+    corners = [off_by(), off_by(), off_by(), tall + off_by(), wide + off_by(), tall + off_by(), wide + off_by(), off_by()]
+    image, lit = [picture.transform((wide, tall), Image.QUAD, corners, Image.BILINEAR) for picture in (image, lit)]
     if rnd() < .35:  # a shaking camera
         length, axis, pixels = int(uni(3, h * .28)), 1 if rnd() < .6 else 0, np.asarray(image, np.float32)
         image = Image.fromarray(np.clip(sum(np.roll(pixels, s - length // 2, axis) for s in range(length)) / length, 0, 255).astype(np.uint8))
 
     # As small as it is in a video, with the video's noise and blocks.
-    shrink = (uni(6.5, 30) if rnd() < .85 else 45) / h
+    shrink = (uni(7, 30) if rnd() < .85 else 45) / h
     image = image.filter(ImageFilter.GaussianBlur(uni(0, .9) * max(1, 1 / shrink / 2.2)))
     image = image.resize((max(6, int(wide * shrink)), max(6, int(tall * shrink))), Image.BOX if rnd() < .7 else Image.BICUBIC)
     image = Image.fromarray(np.clip(np.asarray(image, np.float32) + np.random.normal(0, uni(0, 9), (image.height, image.width, 1)), 0, 255).astype(np.uint8))
@@ -146,6 +192,7 @@ def sample():
     for at, plane in enumerate([pixels @ np.array([.4, .45, .15]), pixels @ np.array([1, -.6, -.4])]):
         low, high = plane.min(), plane.max()
         strip[at, :, :columns] = np.clip((plane - low) / max(24, high - low), 0, 1) * 255
+    if label and clearness(strip[:, :, :columns], np.asarray(lit.resize((columns, HEIGHT), Image.BOX), np.float32)) < uni(.6, .78): return None  # nobody could read that
     return strip, columns, label
 
 
