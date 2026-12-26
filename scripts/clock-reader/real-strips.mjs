@@ -24,6 +24,8 @@ const { cropClock, STRIP_HEIGHT, STRIP_WIDTH } = await import("../../src/lib/wal
 const MOST_ALIKE = 16;
 /** How far a box may lie from the labelled place, as a share of the frame. */
 const NEAR = 0.01;
+/** Labels were made on frames this many a second. A running clock shows something else between them, so the same frames are needed again. */
+const PER_SECOND = 8;
 
 const [folder, ...files] = process.argv.slice(2);
 const { clips } = JSON.parse(await readFile(join(dirname(fileURLToPath(import.meta.url)), "../../benchmarks/wall-clock-digits.json"), "utf8"));
@@ -35,9 +37,10 @@ const cut = await pool(known, 3, async file => {
     seen.set(digits, (seen.get(digits) ?? 0) + 1);
     return seen.get(digits) <= MOST_ALIKE;
   });
-  const last = Math.max(...labels.map(([time]) => time));
-  for await (const frame of clipFrames(file, { to: last + 0.5, perSecond: 8, chunk: 20 })) {
-    const here = labels.filter(([time]) => Math.abs(time - frame.time) < 0.06);
+  // Not every clip was looked at from its first moment on.
+  const offsets = Map.groupBy(labels, ([time]) => Math.round(time % (1 / PER_SECOND) * 1000) % (1000 / PER_SECOND));
+  for (const [offset, group] of offsets) for await (const frame of clipFrames(file, { from: offset / 1000, to: Math.max(...group.map(([time]) => time)) + 0.1, perSecond: PER_SECOND, chunk: 20 })) {
+    const here = group.filter(([time]) => Math.abs(time - frame.time) < 0.01);
     if (!here.length) continue;
     const boxes = findClockBoxes(frame).map(box => ({ box, x: (box.x + box.width / 2) / frame.width, y: (box.y + box.height / 2) / frame.height }));
     for (const [, x, y, text] of here) {
