@@ -133,15 +133,21 @@ Without a lane light, ClimbIQ listens for the start beeps or horn, checks that a
 climber leaves the ground, and then looks for a stopped clock on the wall. It asks
 you to confirm the time it read. On public videos with a stated or visible time:
 
-| Check | Clips used while building | Other channels |
+| Sealed test, scored once | New gyms | Races it knew from other footage |
 | --- | ---: | ---: |
-| Wall clock read right | 17 of 18 | 37 of 54 |
+| Right time offered | 8 of 18 | 4 of 4 |
 
-The 54 clips come from YouTube channels that gave the reader nothing to learn from,
-as far as their channels are known. On them it also offered 39 other times. Roughly
-a third of those were right readings of another run or a personal best on screen;
-the rest were misread. The app always asks you to confirm. Labels were read from
-frames by an AI agent. `npm run benchmark:wall-clock` repeats the comparison if you
+"Sealed" means the clips came from YouTube channels that gave the reader nothing to
+learn from, and their clocks were read by eye before any version saw them. The
+version before scored exactly the same, so at a new gym expect it to miss a
+clock about as often as it finds one. An earlier sealed test of 54 clips gave 37. Many of the misses are
+clocks only 10 to 15 pixels tall, washed out by light, or in view for under a second.
+On 152 other clips without a stopped clock it made 28 offers. In a later look at
+similar offers, nearly all were real digits that were no wall clock, such as a news
+ticker or a date stamp. The app always asks you to confirm. Labels were read from
+frames by an AI agent. The last seconds of a clip get a closer look since that test,
+which has not been scored on fresh clips.
+`npm run benchmark:wall-clock` repeats the comparison if you
 have the recordings. The digit reader is a small network trained on
 [drawn and real clocks](scripts/clock-reader/README.md), and it runs on your device.
 

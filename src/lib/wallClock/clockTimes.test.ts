@@ -7,18 +7,20 @@ const seen = (text: string, times: number[], sure = 0.9, x = 0.5): ClockReading[
 
 describe("clockSeconds", () => {
   it.each([
-    ["6.36", 6.36], ["28.94", 28.94], ["06:63", 6.63], ["0:05.76", 5.76], [":5.76", 5.76], ["0:07.741", 7.741], ["00:07.74", 7.74],
+    ["6.36", 6.36], ["28.94", 28.94], ["06:63", 6.63], ["0:05.76", 5.76], ["008.094", 8.094], [":5.76", 5.76], ["0:07.741", 7.741], ["00:07.74", 7.74],
     ["636", 6.36], ["1432", 14.32], ["00830", 8.3], ["000830", 8.3], ["007741", 7.741], ["5166", 5.166], ["51.66", 51.66],
     ["05783", 5.783], ["13437", 13.437], ["01432", 14.32], ["0:5783", 57.83],
   ])("reads %s", (text, seconds) => { expect(clockSeconds(text)?.seconds).toBe(seconds); });
 
-  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00", "65.578"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
+  it.each(["", "36", "5.7", "0:05.7", "1:05.76", "3.21", "161718", "9:4:2", "00:00", "2024", "7.00", "0:33.00", "65.578", "05.200"])("refuses %s", text => { expect(clockSeconds(text)).toBeNull(); });
 });
 
 describe("stoppedClocks", () => {
   it("needs the same time again and again", () => {
     expect(stoppedClocks(seen("6.36", [12]))).toEqual([]);
-    expect(stoppedClocks(seen("6.36", [12, 12.2, 12.4]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.25]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.05, 12.1]))).toEqual([]);
+    expect(stoppedClocks(seen("6.36", [12, 12.125, 12.25]))).toHaveLength(1);
     expect(stoppedClocks(seen("6.36", [12, 12.5], 0.3))).toEqual([]);
     expect(stoppedClocks(seen("6.36", [12, 12.5, 13, 13.5]))).toMatchObject([{ seconds: 6.36, decimals: 2, readings: 4 }]);
   });

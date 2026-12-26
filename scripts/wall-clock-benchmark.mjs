@@ -26,7 +26,7 @@ const { searchWallClock } = await import("../src/lib/wallClock/searchWallClock.t
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), ".."), PARALLEL = 6;
 /** Frames come from a grid this fine, as ffmpeg gives them at a steady rate. */
-const PER_SECOND = 4;
+const PER_SECOND = 8;
 
 async function readClip({ file: path, set, clockSet = set, start, clocks = [] }) {
   const file = join(ROOT, ".private-media", path), { duration } = await clipSize(file);

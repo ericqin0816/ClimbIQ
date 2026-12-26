@@ -449,6 +449,10 @@ test("recovered waiting notices preserve replay and current unready data require
     return { futureData: probe.dispatchedReady >= 3, continued: probe.continued, ownerPlaying: probe.ownerPlaying, error: probe.error };
   })).toEqual({ futureData: true, continued: true, ownerPlaying: true, error: "" });
   await expect(page.locator("#comparison-replay [role=alert]")).toHaveCount(0);
+  // The button is off while the replay seeks to its endpoints. A click in that
+  // moment is lost, so let this short run finish before starting the next.
+  await expect(page.locator(".comparison-playback-status")).toHaveText(/· Finished$/);
+  await expect(replay).toBeEnabled();
 
   await page.evaluate(() => {
     const videos = Array.from(document.querySelectorAll<HTMLVideoElement>(".comparison-players video"));
