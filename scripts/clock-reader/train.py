@@ -15,7 +15,7 @@ from torch.nn import functional as F
 CHARACTERS = '0123456789.:'
 HEIGHT, WIDTH, LONGEST = 24, 112, 10
 BATCH = 512
-REAL_SHARE = .3  # real clocks seen for every drawn one
+REAL_SHARE = .5  # real clocks seen for every drawn one
 
 
 def block(inputs, outputs, kernel, padding):
