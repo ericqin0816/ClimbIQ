@@ -3,6 +3,18 @@
 User-facing changes and their limits. Detailed experiments and regression
 observations are recorded in [benchmarks](benchmarks).
 
+## Read wall clocks faster — 2026-12-25 (0.36.0)
+
+- Looking for the wall clock takes about 40 percent less time per frame.
+- Clips that end right after the clock comes into view get a close look at their last
+  three seconds.
+- Two clocks that hang side by side, one for each lane, are read one by one.
+  Timers that write out the hours, like 00:00:06.658, are understood too.
+- The reader learned from many more real clocks, in climbing and other sports. This did
+  not show on new gyms: in a sealed test it found the right time in 8 of 18 clips, the
+  same as the version before. On 152 clips without a stopped clock it offered a time 28
+  times, against 23 before. Compare the digits with the picture.
+
 ## Read wall clocks in more gyms — 2026-12-25 (0.35.0)
 
 - The clock reader has now learned from 2,133 real clock pictures in 126 public
