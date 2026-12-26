@@ -28,6 +28,12 @@ describe("searchWallClock", () => {
     expect(frames).toBeLessThan(40);
   });
 
+  it("finds a clock that only comes into view just before the clip ends", async () => {
+    const wall: Picture = { width: 640, height: 360, rgb: new Uint8Array(640 * 360 * 3).fill(140) }, clock = film(3, 6.36);
+    const { clocks } = await searchWallClock(async function* (times) { for (const time of times) if (time < 34.1) yield { time, ...wall }; else yield* clock([time]); }, { start: 3, end: 35 });
+    expect(clocks).toMatchObject([{ seconds: 6.36 }]);
+  });
+
   it("offers nothing while the clock still runs", async () => {
     expect((await searchWallClock(film(3, 99), { start: 3, end: 12 })).clocks).toEqual([]);
   });

@@ -9,6 +9,8 @@ const SHORTEST_CLIMB = 4;
 const TOO_EARLY = [1, 2, 3];
 /** How long after the start to look, and how often: first everywhere, then closely where something looked like a time. */
 const SECONDS = 40, FIRST_STEPS = [0.25, 0.5, 1], FEW_FRAMES = 20, CLOSE_STEP = 0.25, CLOSE_BY = 1.5, MOST_CLOSE_FRAMES = 60;
+/** People stop filming right after they turn to the clock, so the last seconds always get a close look. */
+const LAST_SECONDS = 3;
 /** Edited clips show the clock for a blink. Around a clear look at a time that was not seen again: how often, how far, how many frames at most. */
 const BLINK_STEP = 0.125, BLINK_BY = 0.375, MOST_BLINK_FRAMES = 36;
 /** A single look this clear is worth looking around. */
@@ -61,9 +63,10 @@ export async function searchReadings(readingsAt: (times: number[]) => AsyncItera
   if (Number.isFinite(start)) await look(TOO_EARLY.map(seconds => start + seconds).filter(time => time >= 0 && time <= last), 0, 0.05);
   if (!await look(steps(firstStep), 0.05, 0.55)) {
     const promising = readings.filter(({ time, texts }) => texts.some(text => (clockSeconds(text)?.seconds ?? Infinity) <= time - start + EARLY)).map(({ time }) => time);
-    const close = steps(CLOSE_STEP).filter((time, index) => index % (firstStep / CLOSE_STEP) && promising.some(other => Math.abs(other - time) <= CLOSE_BY));
-    // The clock is worth most just after the climb, before the camera turns away.
-    if (close.length) await look(close.slice(0, MOST_CLOSE_FRAMES), 0.6, 0.3);
+    const close = steps(CLOSE_STEP).filter((time, index) => index % (firstStep / CLOSE_STEP) && (time > end - LAST_SECONDS || promising.some(other => Math.abs(other - time) <= CLOSE_BY)));
+    // Otherwise the clock is worth most just after the climb, before the camera turns away.
+    const ending = close.filter(time => time > end - LAST_SECONDS), chosen = [...close.slice(0, Math.min(close.length - ending.length, MOST_CLOSE_FRAMES - ending.length)), ...ending];
+    if (chosen.length) await look(chosen, 0.6, 0.3);
     const seen = new Set(readings.map(({ time }) => time.toFixed(2))), known = stoppedClocks(readings, start);
     const sure = readings.flatMap(({ time, texts, chance }) => texts.flatMap(text => {
       const seconds = clockSeconds(text)?.seconds;
