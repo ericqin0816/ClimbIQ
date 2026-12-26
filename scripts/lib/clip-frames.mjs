@@ -18,13 +18,16 @@ export async function clipSize(file) {
   return { width: turned ? stream.height : stream.width, height: turned ? stream.width : stream.height, duration: Number(format.duration) };
 }
 
-/** Decodes a few seconds at a time, so a long clip does not fill the memory. */
+/**
+ * Each frame is the one on screen at its time. Decodes a few seconds at a time,
+ * so a long clip does not fill the memory.
+ */
 export async function* clipFrames(file, { from = 0, to = Infinity, perSecond = 2, longest = 1280, chunk = 10 } = {}) {
   const size = await clipSize(file), shrink = Math.min(1, longest / Math.max(size.width, size.height));
   const width = Math.round(size.width * shrink / 2) * 2, height = Math.round(size.height * shrink / 2) * 2, bytes = width * height * 3, end = Math.min(to, size.duration - 0.05);
   for (let start = from; start < end; start += chunk) {
     const raw = await run("ffmpeg", ["-v", "error", "-threads", "3", "-ss", String(start), "-t", String(Math.min(chunk, end - start)), "-i", file, "-map", "0:v:0",
-      "-vf", `fps=${perSecond}:start_time=0,scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"]);
+      "-vf", `fps=${perSecond}:start_time=0:round=up,scale=${width}:${height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"]);
     for (let at = 0; (at + 1) * bytes <= raw.length; at++) yield { time: start + at / perSecond, width, height, rgb: new Uint8Array(raw.buffer, raw.byteOffset + at * bytes, bytes) };
   }
 }
